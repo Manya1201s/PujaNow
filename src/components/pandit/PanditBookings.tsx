@@ -201,7 +201,9 @@ function BookingDetailsModal({ booking: b, all, today, onClose, onUpdated }: {
   const isPending = b.status === 'pending';
   const pastDate = b.scheduled_date < today;
   const conflicts = isPending ? slotConflicts(b, all) : [];
-  const canAccept = isPending && !pastDate && conflicts.length === 0;
+  // Online payment plans: the server refuses acceptance until the required amount is paid.
+  const awaitingPayment = isPending && (b.payment_plan === 'full' || b.payment_plan === 'advance') && (b.amount_paid || 0) < (b.advance_amount || 0);
+  const canAccept = isPending && !pastDate && conflicts.length === 0 && !awaitingPayment;
   // Contact details and the street address are shown once the pandit has accepted the booking.
   const showContact = b.status === 'confirmed' || b.status === 'completed';
   const reasonLen = reason.trim().length;
@@ -238,7 +240,15 @@ function BookingDetailsModal({ booking: b, all, today, onClose, onUpdated }: {
           <Detail icon={Calendar} label="Date">{prettyDate(b.scheduled_date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</Detail>
           <Detail icon={Clock} label="Time">{b.scheduled_time}</Detail>
           <Detail icon={User} label="Devotee">{b.customer_name}</Detail>
-          <Detail icon={IndianRupee} label="Dakshina">{formatINR(b.amount)}</Detail>
+          <Detail icon={IndianRupee} label={b.dakshina_amount != null ? 'Your dakshina' : 'Dakshina'}>
+            {formatINR(b.dakshina_amount ?? b.amount)}
+            {b.dakshina_amount != null && b.amount !== b.dakshina_amount && <span className="block text-[11px] text-charcoal-500">Booking total {formatINR(b.amount)}</span>}
+          </Detail>
+          {b.package_tier && <Detail icon={Hash} label="Package">{b.package_tier[0].toUpperCase() + b.package_tier.slice(1)}{b.samagri_option ? ` · samagri ${b.samagri_option === 'included' ? 'included' : b.samagri_option === 'own' ? 'arranged by devotee' : 'bought separately'}` : ''}</Detail>}
+          {b.language && <Detail icon={MessageSquareText} label="Language">{b.language}</Detail>}
+          {b.gotra && <Detail icon={User} label="Gotra">{b.gotra}</Detail>}
+          {b.ritual_preference && <Detail icon={MessageSquareText} label="Ritual preference" wide><span className="whitespace-pre-line break-words">{b.ritual_preference}</span></Detail>}
+          {b.muhurat_preference && <Detail icon={Clock} label="Muhurat preference" wide>{b.muhurat_preference}</Detail>}
           <Detail icon={MapPin} label="Location" wide>
             {showContact ? <>{b.address}, {b.city}{b.pincode ? ` ${b.pincode}` : ''}</> : <>{b.city}{b.pincode ? ` ${b.pincode}` : ''}</>}
           </Detail>
@@ -252,7 +262,11 @@ function BookingDetailsModal({ booking: b, all, today, onClose, onUpdated }: {
               <Lock size={13} className="mt-0.5 shrink-0" /> The devotee's phone number, email and full address are shown after you accept.
             </div>
           )}
-          <Detail icon={CreditCard} label="Payment">{b.payment_method ? `${PAYMENT_LABEL[b.payment_method] || b.payment_method} · ` : ''}{b.payment_status === 'paid' ? 'Paid' : b.payment_status === 'pending' ? 'Not paid yet' : b.payment_status}</Detail>
+          <Detail icon={CreditCard} label="Payment">
+            {b.payment_plan === 'pay_later' ? 'Devotee pays after the puja'
+              : b.payment_plan ? `${formatINR(b.amount_paid || 0)} paid online of ${formatINR(b.amount)}`
+              : <>{b.payment_method ? `${PAYMENT_LABEL[b.payment_method] || b.payment_method} · ` : ''}{b.payment_status === 'paid' ? 'Paid' : b.payment_status === 'pending' ? 'Not paid yet' : b.payment_status}</>}
+          </Detail>
           <Detail icon={Clock} label="Requested">{formatDateTime(b.created_at)}</Detail>
           {b.instructions && <Detail icon={MessageSquareText} label="Devotee's note" wide><span className="whitespace-pre-line break-words">{b.instructions}</span></Detail>}
         </dl>
@@ -269,6 +283,9 @@ function BookingDetailsModal({ booking: b, all, today, onClose, onUpdated }: {
 
         {isPending && pastDate && (
           <Notice>This date has already passed, so the request can't be accepted. Please decline it so the devotee can rebook.</Notice>
+        )}
+        {awaitingPayment && (
+          <Notice>The devotee chose to pay online and the payment hasn't been received yet. You can accept once it arrives; you'll be notified.</Notice>
         )}
         {conflicts.length > 0 && (
           <Notice>

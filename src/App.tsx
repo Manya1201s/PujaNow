@@ -8,6 +8,8 @@ import { Footer } from '@/components/Footer';
 import { LoadingState } from '@/components/ui';
 import { RequireRole, StatusPage } from '@/components/RouteGuard';
 import { isSupabaseConfigured } from '@/lib/supabase';
+import { CityProvider } from '@/lib/city';
+import { CityPickerModal, CityFirstVisitPrompt } from '@/components/CityPicker';
 
 import { HomePage } from '@/pages/HomePage';
 
@@ -24,6 +26,8 @@ const AuthPage = lazy(() => import('@/pages/AuthPage').then((m) => ({ default: m
 const AIAssistantPage = lazy(() => import('@/pages/AIAssistantPage').then((m) => ({ default: m.AIAssistantPage })));
 const CustomerDashboardPage = lazy(() => import('@/pages/CustomerDashboardPage').then((m) => ({ default: m.CustomerDashboardPage })));
 const PanditDashboardPage = lazy(() => import('@/pages/PanditDashboardPage').then((m) => ({ default: m.PanditDashboardPage })));
+const GuidesPage = lazy(() => import('@/pages/GuidesPage').then((m) => ({ default: m.GuidesPage })));
+const CityLandingPage = lazy(() => import('@/pages/CityLandingPage').then((m) => ({ default: m.CityLandingPage })));
 const AdminDashboardPage = lazy(() => import('@/pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })));
 
 function Routes() {
@@ -39,7 +43,8 @@ function Routes() {
   }
 
   // Strip query string for matching
-  const cleanPath = path.split('?')[0] || '/';
+  // Strip the query string and any trailing slash (crawlable pages use /pujas/x/).
+  const cleanPath = (path.split('?')[0] || '/').replace(/(.)\/+$/, '$1');
 
   let m;
 
@@ -54,6 +59,8 @@ function Routes() {
   if (cleanPath === '/booking') return <BookingPage />;
   if (cleanPath === '/auth') return <AuthPage />;
   if (cleanPath === '/ai-assistant') return <AIAssistantPage />;
+  if (cleanPath === '/guides') return <GuidesPage />;
+  if ((m = matchRoute('/pandit-in/:slug', cleanPath))) return <CityLandingPage slug={m.slug} />;
 
   // ---- Role-protected areas (the database enforces the same rules through RLS) ----
   if (cleanPath === '/dashboard' || (m = matchRoute('/dashboard/:tab', cleanPath))) {
@@ -120,6 +127,8 @@ function AppShell() {
         </div>
       )}
       <AuthLinkHandler />
+      <CityFirstVisitPrompt />
+      <CityPickerModal />
       {!isAuthPage && <Navbar />}
       {/* Keyed by path so each navigation remounts the page and plays the enter transition */}
       <main key={path} className="flex-1 page-enter">
@@ -138,7 +147,9 @@ export default function App() {
       <AuthProvider>
         <CartProvider>
           <RouterProvider>
-            <AppShell />
+            <CityProvider>
+              <AppShell />
+            </CityProvider>
           </RouterProvider>
         </CartProvider>
       </AuthProvider>

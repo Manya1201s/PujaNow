@@ -58,9 +58,11 @@ export class BookingConflictError extends Error {
 export async function changeBookingStatus(
   bookingId: string,
   to: BookingStatus,
-  opts: { from: BookingStatus[]; reason?: string },
+  opts: { from: BookingStatus[]; reason?: string; cancellationReason?: string },
 ): Promise<Booking> {
-  const patch: { status: BookingStatus; rejection_reason?: string } = { status: to };
+  const patch: { status: BookingStatus; rejection_reason?: string; cancellation_reason?: string } = { status: to };
+  // Stored with a devotee's cancellation (marketplace migration); the server computes any refund.
+  if (to === 'cancelled' && opts.cancellationReason?.trim()) patch.cancellation_reason = opts.cancellationReason.trim().slice(0, 500);
   if (to === 'rejected') {
     const reason = (opts.reason || '').trim();
     if (reason.length < REJECTION_REASON_MIN) throw new Error(`Please explain why in at least ${REJECTION_REASON_MIN} characters.`);

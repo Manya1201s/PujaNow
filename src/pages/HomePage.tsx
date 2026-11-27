@@ -171,7 +171,11 @@ export function HomePage() {
           />
         </Reveal>
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
-          {(categories.length ? categories : Array.from({ length: 6 }).map(() => null)).map((c, i) => {
+          {(categories.length
+            // Once pujas have loaded, list only categories that have something to book.
+            ? (pujas.length ? categories.filter((c) => pujas.some((p) => p.category_id === c.id)) : categories)
+            : Array.from({ length: 6 }).map(() => null)
+          ).map((c, i) => {
             if (!c) return <div key={i} className="skeleton h-44 rounded-3xl" />;
             const Icon = categoryIcon(c.icon);
             const count = pujas.filter((p) => p.category_id === c.id).length;
@@ -333,7 +337,7 @@ export function HomePage() {
             <div className="grid sm:grid-cols-2 gap-4 mt-10">
               {[
                 { icon: BadgeCheck, title: 'Verified pandits', desc: 'Profiles include experience, languages, reviews and areas of practice.' },
-                { icon: Calendar, title: 'Clear booking steps', desc: 'Review every detail before you submit. Nothing is charged up front.' },
+                { icon: Calendar, title: 'Clear booking steps', desc: 'Review every detail and the full price breakdown before you confirm.' },
                 { icon: Languages, title: 'Your language', desc: 'Find pandits who conduct rituals in Hindi, Sanskrit, Tamil, Telugu and more.' },
                 { icon: MessageCircle, title: 'Guidance on hand', desc: 'Explore common ritual questions with the clearly labelled demo assistant.' },
               ].map(({ icon: Icon, title, desc }, i) => (

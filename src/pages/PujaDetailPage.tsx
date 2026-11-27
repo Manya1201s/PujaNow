@@ -1,13 +1,18 @@
 import { useState, useEffect } from 'react';
 import { Link, useRouter } from '@/lib/router';
 import { fetchPujaBySlug, fetchPanditsForPuja, fetchPujas } from '@/lib/data';
-import type { Puja, Pandit } from '@/types';
+import { fetchPackages, fetchQuote, eligiblePandits, TIER_LABEL } from '@/lib/marketplace';
+import { useCity } from '@/lib/city';
+import { useDocumentMeta } from '@/lib/seo';
+import { SamagriChecklist } from '@/components/SamagriChecklist';
+import { FaqAccordion, faqJsonLd } from '@/components/Accordion';
+import type { Puja, Pandit, PujaPackage, PriceQuote, FaqItem } from '@/types';
 import { LoadingState, ErrorState, Stars, Breadcrumbs, Reveal, Ornament } from '@/components/ui';
 import { PujaCard } from '@/components/cards';
 import { formatINR, formatDuration, formatRating, displayCase } from '@/lib/utils';
 import {
-  Clock, Calendar, MapPin, ShoppingBag, Flame, Check, BadgeCheck, ShieldCheck, MessageCircle,
-  ArrowRight, Languages, CircleDot,
+  Clock, Calendar, MapPin, Flame, Check, BadgeCheck, ShieldCheck, MessageCircle,
+  ArrowRight, Languages, CircleDot, X,
 } from 'lucide-react';
 
 // A general outline most Vedic pujas follow; the pandit adapts it to the specific ceremony.
@@ -20,13 +25,47 @@ const typicalFlow = [
   { title: 'Prasad & Blessings', desc: 'Prasad is distributed and the family receives blessings.' },
 ];
 
+// Shown after the puja's own FAQs: how booking works on PujaNow (true for every puja).
+const bookingFaqs: FaqItem[] = [
+  { question: 'Who performs the puja?', answer: 'A verified pandit who serves your city and speaks your chosen language. You can pick a pandit yourself or ask us to match one; the pandit confirms the booking before the date.' },
+  { question: 'What does the estimated total include?', answer: 'Each package shows the pandit dakshina, any samagri included, the platform fee and taxes. The exact total, including the pandit\'s own rate if it is higher than the package, is shown before you confirm.' },
+  { question: 'Can I cancel?', answer: 'Yes. The refund that applies at each stage is shown before you pay, and refunds for online payments are reviewed and returned to your original payment method.' },
+];
+
 export function PujaDetailPage({ slug }: { slug: string }) {
   const { navigate } = useRouter();
+  const { city, availability, openPicker } = useCity();
   const [puja, setPuja] = useState<Puja | null>(null);
-  const [pandits, setPandits] = useState<Pandit[]>([]);
+  const [allPandits, setPandits] = useState<Pandit[]>([]);
+  const [packages, setPackages] = useState<PujaPackage[]>([]);
   const [related, setRelated] = useState<Puja[]>([]);
+  const [quotes, setQuotes] = useState<Record<string, PriceQuote>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  // Estimated total per package from the server (fees and tax included), never calculated here.
+  useEffect(() => {
+    if (packages.length === 0) return;
+    Promise.all(packages.map((k) => fetchQuote(k.id, null, 'pay_later').then((q) => [k.id, q] as const).catch(() => null)))
+      .then((rows) => setQuotes(Object.fromEntries(rows.filter((r): r is readonly [string, PriceQuote] => Boolean(r)))));
+  }, [packages]);
+
+  const faqs = [...(puja?.faqs || []), ...bookingFaqs];
+  useDocumentMeta(puja ? {
+    title: `${puja.name}: Meaning, Ritual Steps, Samagri and Cost`,
+    description: (puja.short_description || puja.description).slice(0, 155),
+    path: `/pujas/${puja.slug}`,
+    image: puja.image_url,
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        { '@type': 'Service', name: puja.name, description: puja.description, serviceType: 'Hindu puja ceremony', provider: { '@type': 'Organization', name: 'PujaNow' },
+          ...(puja.starting_price > 0 ? { offers: { '@type': 'Offer', priceCurrency: 'INR', price: puja.starting_price } } : {}) },
+        ...((puja.ritual_steps || []).length ? [{ '@type': 'HowTo', name: `How ${puja.name} is performed`, step: puja.ritual_steps!.map((s, i) => ({ '@type': 'HowToStep', position: i + 1, name: s.title, text: s.description })) }] : []),
+        faqJsonLd(faqs),
+      ],
+    },
+  } : null);
 
   useEffect(() => {
     setLoading(true);
@@ -35,6 +74,7 @@ export function PujaDetailPage({ slug }: { slug: string }) {
         if (!p) { setError('Puja not found'); return; }
         setPuja(p);
         fetchPanditsForPuja(p.id).then(setPandits).catch(() => {});
+        fetchPackages(p.id).then(setPackages).catch(() => setPackages([]));
         fetchPujas()
           .then((all) => {
             const others = all.filter((x) => x.id !== p.id);
@@ -51,7 +91,11 @@ export function PujaDetailPage({ slug }: { slug: string }) {
   if (error || !puja) return <div className="pt-24"><ErrorState message={error || 'Puja not found'} onRetry={() => navigate('/explore')} /></div>;
 
   const bookUrl = `/booking?puja=${puja.slug}`;
+  // Only pandits who actually serve the selected city (no city chosen: all verified pandits for this puja).
+  const pandits = city && availability ? eligiblePandits(allPandits, availability, null) : allPandits.filter((p) => p.verification_status === 'verified');
   const largeImage = puja.image_url?.replace('h=650&w=940', 'h=1080&w=1920');
+  const steps = puja.ritual_steps || [];
+  const flow = steps.length ? steps.map((s) => ({ title: s.title, desc: s.description })) : typicalFlow;
 
   return (
     <div className="pb-24 lg:pb-0">
@@ -90,6 +134,11 @@ export function PujaDetailPage({ slug }: { slug: string }) {
             <p className="text-charcoal-600 leading-[1.85] mt-5 text-[17px] first-letter:font-display first-letter:text-5xl first-letter:font-semibold first-letter:text-primary-700 first-letter:float-left first-letter:mr-2 first-letter:leading-[.9]">
               {puja.description}
             </p>
+            {puja.significance && (
+              <blockquote className="mt-6 border-l-4 border-accent-400 bg-accent-50/60 rounded-r-2xl px-5 py-4 text-charcoal-700 leading-relaxed">
+                {puja.significance}
+              </blockquote>
+            )}
           </Reveal>
 
           {/* Benefits */}
@@ -115,43 +164,57 @@ export function PujaDetailPage({ slug }: { slug: string }) {
               <h2 className="font-display text-3xl font-semibold text-charcoal-800">How the ceremony unfolds</h2>
               <span className="badge bg-primary-50 text-primary-700 border border-primary-100"><Clock size={12} /> About {formatDuration(puja.duration_mins)}</span>
             </div>
-            <p className="text-sm text-charcoal-500 mt-2">A typical sequence. Your pandit will tailor the rituals to this puja and your family's traditions.</p>
+            <p className="text-sm text-charcoal-500 mt-2">
+              {steps.length ? 'The main steps of this puja. Your pandit adapts them to your family\'s traditions.' : 'A typical sequence. Your pandit will tailor the rituals to this puja and your family\'s traditions.'}
+            </p>
             <ol className="relative mt-7 ml-4 border-l-2 border-dashed border-accent-300/80 space-y-6">
-              {typicalFlow.map((s, i) => (
+              {flow.map((s, i) => (
                 <li key={s.title} className="relative pl-8">
-                  <span className="absolute -left-[13px] top-0.5 w-6 h-6 rounded-full bg-cream-50 border-2 border-primary-600 flex items-center justify-center">
-                    {i === typicalFlow.length - 1 ? <Check size={11} className="text-primary-600" /> : <CircleDot size={11} className="text-primary-600" />}
+                  <span className="absolute -left-[13px] top-0.5 w-6 h-6 rounded-full bg-cream-50 border-2 border-primary-600 flex items-center justify-center text-[11px] font-semibold text-primary-700">
+                    {i === flow.length - 1 ? <Check size={11} className="text-primary-600" /> : steps.length ? i + 1 : <CircleDot size={11} className="text-primary-600" />}
                   </span>
                   <h3 className="font-display text-lg font-semibold text-charcoal-800">{s.title}</h3>
-                  <p className="text-sm text-charcoal-500 mt-0.5">{s.desc}</p>
+                  <p className="text-sm text-charcoal-600 mt-0.5 leading-relaxed">{s.desc}</p>
                 </li>
               ))}
             </ol>
           </Reveal>
 
-          {/* Samagri */}
+          {/* Samagri checklist (linked to store products) */}
           {puja.samagri_items && puja.samagri_items.length > 0 && (
+            <Reveal><SamagriChecklist puja={puja} /></Reveal>
+          )}
+
+          {/* Packages */}
+          {packages.length > 0 && (
             <Reveal>
-              <div className="rounded-3xl bg-gradient-to-br from-accent-50 to-cream-50 border border-accent-200 p-6 sm:p-8 relative overflow-hidden">
-                <div className="relative">
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                      <p className="eyebrow mb-3">Preparation</p>
-                      <h2 className="font-display text-3xl font-semibold text-charcoal-800">Samagri required</h2>
-                      <p className="text-sm text-charcoal-500 mt-1">{puja.samagri_items.length} items to gather before the ceremony</p>
-                    </div>
-                    <Link to="/samagri" className="btn-primary"><ShoppingBag size={15} /> Shop samagri</Link>
+              <p className="eyebrow mb-3">Packages</p>
+              <h2 className="font-display text-3xl font-semibold text-charcoal-800">Choose what's included</h2>
+              <div className={`grid gap-4 mt-6 ${packages.length > 1 ? 'md:grid-cols-2 xl:grid-cols-3' : ''}`}>
+                {packages.map((k) => (
+                  <div key={k.id} className="card p-5 flex flex-col">
+                    <p className="text-[11px] uppercase tracking-[.18em] text-accent-700 font-semibold">{TIER_LABEL[k.tier]}</p>
+                    <p className="font-display text-2xl font-semibold text-primary-700 mt-1">{formatINR(k.dakshina + k.samagri_charge)}</p>
+                    <p className="text-[11px] text-charcoal-500">Dakshina {formatINR(k.dakshina)}{k.samagri_charge > 0 ? ` + samagri ${formatINR(k.samagri_charge)}` : ''}</p>
+                    {quotes[k.id] && (
+                      <dl className="mt-3 rounded-xl bg-cream-100 border border-cream-300 px-3 py-2 text-xs space-y-0.5">
+                        {(quotes[k.id].platform_fee > 0 || quotes[k.id].tax > 0) && <>
+                          <div className="flex justify-between"><dt className="text-charcoal-500">Platform fee</dt><dd>{formatINR(quotes[k.id].platform_fee)}</dd></div>
+                          <div className="flex justify-between"><dt className="text-charcoal-500">Taxes</dt><dd>{formatINR(quotes[k.id].tax)}</dd></div>
+                        </>}
+                        <div className="flex justify-between font-semibold text-charcoal-800"><dt>Estimated total</dt><dd>{formatINR(quotes[k.id].total)}</dd></div>
+                      </dl>
+                    )}
+                    {k.description && <p className="text-sm text-charcoal-600 mt-3">{k.description}</p>}
+                    <ul className="mt-3 space-y-1.5 text-sm flex-1">
+                      {k.inclusions.map((i) => <li key={i} className="flex items-start gap-2 text-charcoal-700"><Check size={14} className="text-success-600 shrink-0 mt-0.5" /> {i}</li>)}
+                      {k.exclusions.map((i) => <li key={i} className="flex items-start gap-2 text-charcoal-500"><X size={14} className="text-charcoal-400 shrink-0 mt-0.5" /> Not included: {i}</li>)}
+                    </ul>
+                    <Link to={`${bookUrl}&package=${k.id}`} className="btn-outline mt-4">Book {TIER_LABEL[k.tier]}</Link>
                   </div>
-                  <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-2.5 mt-6">
-                    {puja.samagri_items.map((s) => (
-                      <li key={s} className="flex items-center gap-2.5 text-sm text-charcoal-700">
-                        <span className="w-5 h-5 rounded-md bg-cream-50 border border-accent-300 flex items-center justify-center shrink-0"><Check size={12} className="text-primary-700" /></span>
-                        {s}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+                ))}
               </div>
+              <p className="text-xs text-charcoal-500 mt-3">Platform fee and taxes, if any, are shown in the price breakdown before you confirm.</p>
             </Reveal>
           )}
 
@@ -159,12 +222,18 @@ export function PujaDetailPage({ slug }: { slug: string }) {
           <Reveal>
             <p className="eyebrow mb-3">Performed by</p>
             <div className="flex flex-wrap items-end justify-between gap-3">
-              <h2 className="font-display text-3xl font-semibold text-charcoal-800">Available pandits</h2>
-              <Link to="/pandits" className="link-arrow">All pandits <ArrowRight size={14} /></Link>
+              <h2 className="font-display text-3xl font-semibold text-charcoal-800">{city ? `Available pandits in ${city.name}` : 'Available pandits'}</h2>
+              {city
+                ? <button onClick={openPicker} className="link-arrow">Change city <ArrowRight size={14} /></button>
+                : <button onClick={openPicker} className="link-arrow">Choose your city <ArrowRight size={14} /></button>}
             </div>
-            {pandits.length === 0 ? (
+            {city && !availability ? (
+              <LoadingState label="Checking pandits in your city…" />
+            ) : pandits.length === 0 ? (
               <div className="mt-6 p-6 rounded-2xl border border-dashed border-cream-400 text-center">
-                <p className="text-sm text-charcoal-500">No pandits are listed for this puja yet. When you book, we'll assign a verified pandit for you.</p>
+                <p className="text-sm text-charcoal-500">
+                  {city ? `No verified pandit performs this puja in ${city.name} yet. Try a nearby city.` : 'No verified pandits are listed for this puja yet.'}
+                </p>
               </div>
             ) : (
               <div className="grid sm:grid-cols-2 gap-4 mt-6">
@@ -190,6 +259,14 @@ export function PujaDetailPage({ slug }: { slug: string }) {
               </div>
             )}
           </Reveal>
+
+          {/* FAQs */}
+          <Reveal>
+            <p className="eyebrow mb-3">Questions</p>
+            <h2 className="font-display text-3xl font-semibold text-charcoal-800">Frequently asked questions</h2>
+            <FaqAccordion items={faqs} defaultOpen={0} className="mt-6" />
+            <Link to="/guides" className="link-arrow mt-4 inline-flex">More ritual guides and FAQs <ArrowRight size={14} /></Link>
+          </Reveal>
         </div>
 
         {/* Booking card */}
@@ -204,7 +281,7 @@ export function PujaDetailPage({ slug }: { slug: string }) {
               <ul className="space-y-3 text-sm text-charcoal-600">
                 <li className="flex items-center gap-3"><Clock size={16} className="text-primary-600" /> About {formatDuration(puja.duration_mins)} ceremony</li>
                 <li className="flex items-center gap-3"><BadgeCheck size={16} className="text-primary-600" /> Verified, experienced pandits</li>
-                <li className="flex items-center gap-3"><ShieldCheck size={16} className="text-primary-600" /> No payment taken until confirmed</li>
+                <li className="flex items-center gap-3"><ShieldCheck size={16} className="text-primary-600" /> Full price breakdown before you confirm</li>
               </ul>
               <Link to={bookUrl} className="btn-primary btn-lg w-full mt-6"><Calendar size={16} /> Book This Puja</Link>
               <Link to="/ai-assistant" className="btn-ghost w-full mt-2"><MessageCircle size={15} /> Have a question? Ask the Assistant</Link>

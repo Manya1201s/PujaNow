@@ -10,8 +10,11 @@ export function useDebounced<T>(value: T, delay = 300): T {
   return debounced;
 }
 
+/** Reads ?name= from the hash route, or from the real query string on crawlable pages. */
 export function getQueryParam(name: string): string {
-  return new URLSearchParams(window.location.hash.split('?')[1] || '').get(name) || '';
+  const fromHash = new URLSearchParams(window.location.hash.split('?')[1] || '').get(name);
+  if (fromHash) return fromHash;
+  return window.location.hash ? '' : new URLSearchParams(window.location.search).get(name) || '';
 }
 
 // ---- Saved pandits (stored on this device only) ----

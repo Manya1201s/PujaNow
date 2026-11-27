@@ -7,11 +7,17 @@ import { LoadingState, ErrorState, EmptyState, Badge } from '@/components/ui';
 import { DashboardShell, SectionTitle, AccountSettings, type DashTab } from '@/components/DashboardShell';
 import { NotificationsPanel } from '@/components/NotificationsPanel';
 import { PanditApplications } from '@/components/admin/PanditApplications';
+import { BookingsManager } from '@/components/admin/BookingsManager';
+import { CatalogueManager } from '@/components/admin/CatalogueManager';
+import { Analytics } from '@/components/admin/Analytics';
+import { fetchBookingsAdmin } from '@/lib/admin';
+import { getQueryParam } from '@/lib/hooks';
+import type { Booking } from '@/types';
 import { cn, formatDate } from '@/lib/utils';
-import { LayoutDashboard, Users, Settings, HandHeart, BookOpenText, ShieldCheck, Clock, Search, ClipboardCheck, Bell } from 'lucide-react';
+import { LayoutDashboard, Users, Settings, HandHeart, BookOpenText, ShieldCheck, Clock, Search, ClipboardCheck, Bell, CalendarCheck, Sparkles } from 'lucide-react';
 
-type Tab = 'overview' | 'pandits' | 'users' | 'notifications' | 'account';
-const validTabs: Tab[] = ['overview', 'pandits', 'users', 'notifications', 'account'];
+type Tab = 'overview' | 'bookings' | 'catalogue' | 'pandits' | 'users' | 'notifications' | 'account';
+const validTabs: Tab[] = ['overview', 'bookings', 'catalogue', 'pandits', 'users', 'notifications', 'account'];
 const roleVariant: Record<UserRole, 'default' | 'primary' | 'accent'> = { customer: 'default', pandit: 'primary', admin: 'accent' };
 
 export function AdminDashboardPage({ initialTab }: { initialTab?: string }) {
@@ -22,6 +28,8 @@ export function AdminDashboardPage({ initialTab }: { initialTab?: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [unread, setUnread] = useState(0);
+  const [bookings, setBookings] = useState<Booking[] | null>(null);
+  const [initialBookingId] = useState(() => getQueryParam('booking') || undefined);
 
   useEffect(() => {
     // RLS returns every profile / pandit only because this user's stored role is 'admin'.
@@ -29,6 +37,7 @@ export function AdminDashboardPage({ initialTab }: { initialTab?: string }) {
       .then(([u, p]) => { setUsers(u); setPandits(p); })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Could not load admin data'))
       .finally(() => setLoading(false));
+    fetchBookingsAdmin().then(setBookings).catch(() => setBookings([]));
   }, []);
 
   useEffect(() => {
@@ -47,6 +56,8 @@ export function AdminDashboardPage({ initialTab }: { initialTab?: string }) {
 
   const tabs: DashTab<Tab>[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'bookings', label: 'Bookings', icon: CalendarCheck, badge: (bookings || []).filter((b) => (b.status === 'pending' && !b.pandit_id) || b.status === 'rejected' || b.refund_status === 'pending_review').length || undefined },
+    { id: 'catalogue', label: 'Catalogue & Pricing', icon: Sparkles },
     { id: 'pandits', label: 'Pandit Applications', icon: ClipboardCheck, badge: pendingPandits || undefined },
     { id: 'users', label: 'Users', icon: Users, badge: users.length || undefined },
     { id: 'notifications', label: 'Notifications', icon: Bell, badge: unread || undefined },
@@ -59,6 +70,10 @@ export function AdminDashboardPage({ initialTab }: { initialTab?: string }) {
         <AccountSettings />
       ) : tab === 'notifications' ? (
         <NotificationsPanel subtitle="Announcements and updates for your account." onUnreadChange={setUnread} />
+      ) : tab === 'bookings' ? (
+        <BookingsManager initialBookingId={initialBookingId} />
+      ) : tab === 'catalogue' ? (
+        <CatalogueManager />
       ) : loading ? (
         <div className="card"><LoadingState label="Loading admin data…" /></div>
       ) : error ? (
@@ -79,11 +94,12 @@ export function AdminDashboardPage({ initialTab }: { initialTab?: string }) {
               </button>
             ))}
           </div>
+          {bookings === null ? <div className="card"><LoadingState label="Loading booking metrics…" /></div> : <Analytics bookings={bookings} pandits={pandits} />}
           <div className="card p-5 text-sm text-charcoal-600">
             <p className="font-semibold text-charcoal-800">Administrator access</p>
             <p className="mt-1">
-              Admin rights are granted only in the database, never at sign-up. Review pandit profiles under
-              Pandit Applications. Booking and order management will be added to this console in a later phase.
+              Admin rights are granted only in the database, never at sign-up. Manage bookings, assignments and refunds under
+              Bookings, and services, packages, cities and pricing under Catalogue & Pricing.
             </p>
           </div>
         </div>

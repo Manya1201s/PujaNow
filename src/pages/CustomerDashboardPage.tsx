@@ -12,6 +12,10 @@ import { LoadingState, EmptyState, Badge, Modal, Ornament } from '@/components/u
 import { PanditCard } from '@/components/cards';
 import { SectionTitle, DASH_HEADER_INNER, DASH_BODY } from '@/components/DashboardShell';
 import { subscribeToBookings, refreshOnFocus, BookingConflictError } from '@/lib/bookingRequests';
+import { fetchCancellationRules, amountDueOnline, TIER_LABEL } from '@/lib/marketplace';
+import { payForBooking, PaymentCancelledError } from '@/lib/payments';
+import { printBookingReceipt } from '@/lib/receipt';
+import type { CancellationRule } from '@/types';
 import { formatINR, formatDate, formatDateTime, timeAgo, firstName, cn } from '@/lib/utils';
 import {
   Calendar, Package, Bell, User, ShoppingBag, Settings, LogOut, CheckCircle2, XCircle, Clock, Truck, MapPin,
@@ -37,6 +41,23 @@ export function CustomerDashboardPage({ initialTab }: { initialTab?: string }) {
   const [bookingFilter, setBookingFilter] = useState<'upcoming' | 'past' | 'all'>('upcoming');
   const [cancelTarget, setCancelTarget] = useState<Booking | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [rules, setRules] = useState<CancellationRule[]>([]);
+  const [payingId, setPayingId] = useState<string | null>(null);
+
+  useEffect(() => { fetchCancellationRules().then(setRules).catch(() => setRules([])); }, []);
+
+  const payNow = async (b: Booking) => {
+    setPayingId(b.id);
+    try {
+      const updated = await payForBooking(b);
+      setBookings((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      show('Payment received. Thank you!', 'success');
+    } catch (e) {
+      show(e instanceof PaymentCancelledError ? 'Payment cancelled. You can try again any time.' : (e as Error).message, e instanceof PaymentCancelledError ? 'info' : 'error');
+    }
+    setPayingId(null);
+  };
 
   useEffect(() => {
     if (!profile) { navigate('/auth'); return; }
@@ -95,10 +116,15 @@ export function CustomerDashboardPage({ initialTab }: { initialTab?: string }) {
     if (!cancelTarget) return;
     setCancelling(true);
     try {
-      const updated = await updateBookingStatus(cancelTarget.id, 'cancelled', ['pending', 'confirmed']);
+      // The reason column exists only after the marketplace migration (select * then includes it).
+      const reason = 'payment_plan' in cancelTarget ? cancelReason : undefined;
+      const updated = await updateBookingStatus(cancelTarget.id, 'cancelled', ['pending', 'confirmed'], reason);
       setBookings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-      show('Booking cancelled. The pandit has been notified.', 'info');
+      show(updated.refund_status === 'pending_review'
+        ? `Booking cancelled. A refund of ${formatINR(updated.refund_amount || 0)} is being reviewed.`
+        : 'Booking cancelled. The pandit has been notified.', 'info');
       setCancelTarget(null);
+      setCancelReason('');
     } catch (e: unknown) {
       // The pandit may have answered in the meantime: show the latest status instead.
       if (e instanceof BookingConflictError && e.current) {
@@ -330,7 +356,9 @@ export function CustomerDashboardPage({ initialTab }: { initialTab?: string }) {
                   </div>
                 ) : (
                   <div className="flex flex-col gap-4">
-                    {visibleBookings.map((b) => <BookingCard key={b.id} booking={b} onCancel={() => setCancelTarget(b)} />)}
+                    {visibleBookings.map((b) => (
+                      <BookingCard key={b.id} booking={b} onCancel={() => setCancelTarget(b)} onPay={() => payNow(b)} paying={payingId === b.id} />
+                    ))}
                   </div>
                 )}
               </div>
@@ -461,6 +489,28 @@ export function CustomerDashboardPage({ initialTab }: { initialTab?: string }) {
             <p className="text-sm text-charcoal-600">
               You're about to cancel <b>{cancelTarget.puja_name}</b> on {formatDate(cancelTarget.scheduled_date)} at {cancelTarget.scheduled_time}. This can't be undone.
             </p>
+            {(() => {
+              const stage = cancelTarget.status === 'pending' ? 'before_assignment' : 'after_assignment';
+              const rule = rules.find((r) => r.stage === stage);
+              const paid = cancelTarget.amount_paid || 0;
+              if (!rule) return null;
+              return (
+                <div className="mt-4 rounded-xl bg-cream-100 border border-cream-300 px-4 py-3 text-sm text-charcoal-700">
+                  <p className="font-semibold">{rule.label}: {rule.refund_percent}% refund</p>
+                  <p className="text-xs text-charcoal-500 mt-1">
+                    {paid > 0
+                      ? `You paid ${formatINR(paid)} online. Estimated refund: ${formatINR(Math.floor((paid * rule.refund_percent) / 100))}, reviewed by our team before it is issued.`
+                      : 'Nothing has been paid online for this booking, so no refund is due.'}
+                  </p>
+                </div>
+              );
+            })()}
+            {'payment_plan' in cancelTarget && (
+              <div className="mt-4">
+                <label htmlFor="cancel-reason" className="label">Reason for cancelling (optional)</label>
+                <textarea id="cancel-reason" rows={2} maxLength={500} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} className="input resize-none" placeholder="For example: change of plans" />
+              </div>
+            )}
             <div className="flex gap-3 justify-end mt-6">
               <button onClick={() => setCancelTarget(null)} disabled={cancelling} className="btn-ghost">Keep booking</button>
               <button onClick={confirmCancel} disabled={cancelling} className="btn-danger">{cancelling ? 'Cancelling…' : 'Yes, cancel'}</button>
@@ -497,7 +547,26 @@ function StatusBadge({ status }: { status: string }) {
   return <Badge variant={cfg.variant} className="capitalize"><cfg.icon size={11} /> {cfg.label}</Badge>;
 }
 
-function BookingCard({ booking, onCancel }: { booking: Booking; onCancel: () => void }) {
+const REFUND_LABEL: Record<string, string> = {
+  pending_review: 'Refund under review',
+  initiated: 'Refund initiated',
+  completed: 'Refund completed',
+  rejected: 'Refund not approved',
+};
+
+function paymentLabel(b: Booking): string {
+  const paid = b.amount_paid || 0;
+  if (b.payment_status === 'refunded') return 'Refunded';
+  if (paid >= b.amount && b.amount > 0) return 'Paid in full';
+  if (paid > 0) return `Paid ${formatINR(paid)} · ${formatINR(b.amount - paid)} due after the puja`;
+  if (b.payment_plan === 'pay_later') return 'Pay after the puja';
+  if (b.payment_plan === 'full' || b.payment_plan === 'advance') return 'Online payment pending';
+  return `Payment ${b.payment_status}`;
+}
+
+function BookingCard({ booking, onCancel, onPay, paying }: { booking: Booking; onCancel: () => void; onPay: () => void; paying: boolean }) {
+  const due = amountDueOnline(booking);
+  const hasBreakdown = booking.dakshina_amount != null;
   const stages = ['Requested', 'Confirmed', 'Completed'];
   const stageIndex = booking.status === 'completed' ? 2 : booking.status === 'confirmed' ? 1 : 0;
   const ended = booking.status === 'cancelled' || booking.status === 'rejected';
@@ -521,13 +590,48 @@ function BookingCard({ booking, onCancel }: { booking: Booking; onCancel: () => 
                 <span className="flex items-center gap-1"><User size={12} /> {booking.pandit_name || 'Pandit to be assigned'}</span>
                 <span className="flex items-center gap-1"><Hash size={12} /> {booking.booking_ref}</span>
               </div>
-              <p className="text-xs text-charcoal-400 mt-1 flex items-center gap-1"><MapPin size={12} /> {booking.address}, {booking.city}</p>
+              <p className="text-xs text-charcoal-500 mt-1 flex items-center gap-1"><MapPin size={12} /> {booking.address}, {booking.city}</p>
+              {(booking.package_tier || booking.language) && (
+                <p className="text-xs text-charcoal-500 mt-1">
+                  {[booking.package_tier && `${TIER_LABEL[booking.package_tier]} package`, booking.language].filter(Boolean).join(' · ')}
+                </p>
+              )}
             </div>
             <div className="text-right">
               <p className="font-display text-xl font-semibold text-primary-700">{formatINR(booking.amount)}</p>
-              <p className="text-[11px] text-charcoal-400 flex items-center justify-end gap-1 mt-0.5"><CreditCard size={11} /> Payment {booking.payment_status}</p>
+              <p className="text-[11px] text-charcoal-500 flex items-center justify-end gap-1 mt-0.5"><CreditCard size={11} /> {paymentLabel(booking)}</p>
             </div>
           </div>
+
+          {hasBreakdown && (
+            <details className="mt-3 text-xs">
+              <summary className="cursor-pointer text-primary-700 font-medium">Price breakdown</summary>
+              <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-1 max-w-sm text-charcoal-600">
+                <dt>Pandit dakshina</dt><dd className="text-right">{formatINR(booking.dakshina_amount || 0)}</dd>
+                <dt>Samagri</dt><dd className="text-right">{formatINR(booking.samagri_amount || 0)}</dd>
+                <dt>Platform fee</dt><dd className="text-right">{formatINR(booking.platform_fee || 0)}</dd>
+                <dt>Taxes</dt><dd className="text-right">{formatINR(booking.tax_amount || 0)}</dd>
+                {(booking.discount_amount || 0) > 0 && <><dt>Discount</dt><dd className="text-right">-{formatINR(booking.discount_amount || 0)}</dd></>}
+                <dt className="font-semibold text-charcoal-800">Total</dt><dd className="text-right font-semibold text-charcoal-800">{formatINR(booking.amount)}</dd>
+              </dl>
+            </details>
+          )}
+
+          {due > 0 && (
+            <div className="mt-4 rounded-xl border border-warning-200 bg-warning-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-warning-800">The pandit can accept once your online payment of {formatINR(due)} is received.</p>
+              <button onClick={onPay} disabled={paying} className="btn-primary px-4 py-2 text-sm">{paying ? 'Opening…' : `Pay ${formatINR(due)} Now`}</button>
+            </div>
+          )}
+
+          {booking.status === 'cancelled' && (booking.cancellation_reason || (booking.refund_status && booking.refund_status !== 'not_applicable')) && (
+            <div className="mt-4 rounded-xl border border-cream-300 bg-cream-100 px-4 py-3 text-xs text-charcoal-600 space-y-1">
+              {booking.cancellation_reason && <p><span className="font-semibold text-charcoal-800">Reason:</span> {booking.cancellation_reason}</p>}
+              {booking.refund_status && booking.refund_status !== 'not_applicable' && (
+                <p><span className="font-semibold text-charcoal-800">{REFUND_LABEL[booking.refund_status] || 'Refund'}:</span> {formatINR(booking.refund_amount || 0)}{booking.refund_reference ? ` (ref ${booking.refund_reference})` : ''}</p>
+              )}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-4 mt-5 pt-4 border-t border-cream-200">
             {ended ? (
@@ -547,13 +651,19 @@ function BookingCard({ booking, onCancel }: { booking: Booking; onCancel: () => 
                 ))}
               </ol>
             )}
-            {(booking.status === 'pending' || booking.status === 'confirmed') && (
-              <button onClick={onCancel} className="text-xs font-medium text-error-600 hover:text-error-700 hover:bg-error-50 px-3 py-1.5 rounded-lg">Cancel booking</button>
-            )}
+            <div className="flex items-center gap-1">
+              <button onClick={() => { if (!printBookingReceipt(booking)) alert('Please allow pop-ups to view the receipt.'); }} className="text-xs font-medium text-primary-700 hover:bg-primary-50 px-3 py-1.5 rounded-lg">Receipt</button>
+              {(booking.status === 'pending' || booking.status === 'confirmed') && (
+                <button onClick={onCancel} className="text-xs font-medium text-error-600 hover:text-error-700 hover:bg-error-50 px-3 py-1.5 rounded-lg">Cancel booking</button>
+              )}
+            </div>
           </div>
 
-          {booking.status === 'pending' && booking.pandit_id && (
+          {booking.status === 'pending' && booking.pandit_id && due === 0 && (
             <p className="text-xs text-charcoal-500 mt-3 flex items-center gap-1.5"><Clock size={12} /> Waiting for {booking.pandit_name || 'the pandit'} to accept. You'll be notified here.</p>
+          )}
+          {booking.status === 'pending' && !booking.pandit_id && (
+            <p className="text-xs text-charcoal-500 mt-3 flex items-center gap-1.5"><Clock size={12} /> Our team is assigning a suitable pandit. You'll be notified here.</p>
           )}
           {booking.status === 'rejected' && (
             <div className="mt-4 rounded-xl border border-error-200 bg-error-50/70 px-4 py-3">

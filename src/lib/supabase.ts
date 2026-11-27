@@ -51,7 +51,8 @@ if (typeof window !== 'undefined') {
 
 /** Where Supabase email links send the user back to (must be allowed in Auth → URL Configuration). */
 export function authRedirectUrl(): string {
-  return `${window.location.origin}${window.location.pathname}`;
+  // Always the site root, even when signing up from a crawlable page such as /pujas/x/.
+  return `${window.location.origin}/`;
 }
 
 // createClient throws on an empty URL, which would blank the whole app at import time.

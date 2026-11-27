@@ -9,6 +9,8 @@ export interface Profile {
   avatar_url: string | null;
   location: string | null;
   bio: string | null;
+  /** Devotee's chosen city (marketplace migration). */
+  city_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -20,6 +22,87 @@ export interface Category {
   description: string | null;
   icon: string | null;
   sort_order: number;
+  /** Hidden categories stay in the database but aren't listed (marketplace migration). */
+  is_active?: boolean;
+}
+
+/** public.cities */
+export interface City {
+  id: string;
+  name: string;
+  slug: string;
+  state: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  is_popular: boolean;
+  is_active: boolean;
+  sort_order: number;
+}
+
+export type PackageTier = 'basic' | 'standard' | 'premium';
+
+/** public.puja_packages */
+export interface PujaPackage {
+  id: string;
+  puja_id: string;
+  tier: PackageTier;
+  name: string;
+  description: string | null;
+  dakshina: number;
+  samagri_charge: number;
+  inclusions: string[];
+  exclusions: string[];
+  is_active: boolean;
+  sort_order: number;
+}
+
+/** public.pricing_settings (single row) */
+export interface PricingSettings {
+  platform_fee_flat: number;
+  platform_fee_percent: number;
+  tax_percent: number;
+  advance_percent: number;
+  online_payments_enabled: boolean;
+  allow_pay_later: boolean;
+}
+
+export type CancellationStage = 'before_assignment' | 'after_assignment' | 'pandit_travelling' | 'after_arrival' | 'after_puja_start';
+
+/** public.cancellation_rules */
+export interface CancellationRule {
+  stage: CancellationStage;
+  label: string;
+  refund_percent: number;
+  description: string | null;
+  sort_order: number;
+}
+
+export type PaymentPlan = 'full' | 'advance' | 'pay_later';
+
+/** Result of public.pujanow_quote(), the server's price breakdown. */
+export interface PriceQuote {
+  dakshina: number;
+  samagri: number;
+  platform_fee: number;
+  tax: number;
+  discount: number;
+  total: number;
+  due_now: number;
+  advance_percent: number;
+}
+
+/** public.payments (written only by the server). */
+export interface Payment {
+  id: string;
+  booking_id: string;
+  purpose: 'full' | 'advance' | 'balance';
+  amount: number;
+  currency: string;
+  status: 'created' | 'paid' | 'failed';
+  razorpay_order_id: string;
+  razorpay_payment_id: string | null;
+  failure_reason: string | null;
+  created_at: string;
 }
 
 export interface Puja {
@@ -38,6 +121,25 @@ export interface Puja {
   is_featured: boolean;
   is_active: boolean;
   category?: Category | null;
+  // Puja guide (guides migration). Empty until the migration is applied or an admin writes them.
+  significance?: string | null;
+  ritual_steps?: RitualStep[];
+  faqs?: FaqItem[];
+  occasions?: string[];
+}
+
+export interface RitualStep { title: string; description: string }
+export interface FaqItem { question: string; answer: string }
+
+/** public.puja_samagri_products: a checklist line linked to a store product. */
+export interface PujaSamagriLink {
+  id: string;
+  puja_id: string;
+  product_id: string;
+  item_label: string;
+  quantity: number;
+  sort_order: number;
+  product?: SamagriProduct | null;
 }
 
 export interface Pandit {
@@ -142,6 +244,29 @@ export interface Booking {
   rejection_reason?: string | null;
   /** When the pandit accepted or declined (set by the server). */
   responded_at?: string | null;
+  // Marketplace migration. Amounts are calculated by the database, never the browser.
+  city_id?: string | null;
+  package_id?: string | null;
+  package_tier?: PackageTier | null;
+  language?: string | null;
+  ritual_preference?: string | null;
+  gotra?: string | null;
+  muhurat_preference?: string | null;
+  samagri_option?: 'included' | 'separate' | 'own' | null;
+  dakshina_amount?: number | null;
+  samagri_amount?: number | null;
+  platform_fee?: number | null;
+  tax_amount?: number | null;
+  discount_amount?: number;
+  payment_plan?: PaymentPlan | null;
+  advance_amount?: number | null;
+  amount_paid?: number;
+  cancellation_reason?: string | null;
+  cancelled_at?: string | null;
+  refund_percent?: number | null;
+  refund_amount?: number | null;
+  refund_status?: 'not_applicable' | 'pending_review' | 'initiated' | 'completed' | 'rejected' | null;
+  refund_reference?: string | null;
   created_at: string;
   updated_at: string;
 }

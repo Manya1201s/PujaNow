@@ -2,7 +2,7 @@ import { supabase } from '@/lib/supabase';
 import type {
   Category, Puja, Pandit, Booking, Review, Notification,
   SamagriProduct, SamagriCategory, SamagriOrder, SamagriOrderItem,
-  Profile, BookingStatus, PaymentStatus,
+  Profile, BookingStatus, PaymentStatus, PaymentPlan,
 } from '@/types';
 import { generateRef } from '@/lib/utils';
 import { changeBookingStatus } from '@/lib/bookingRequests';
@@ -14,7 +14,11 @@ export async function fetchCategories(): Promise<Category[]> {
     .select('*')
     .order('sort_order');
   if (error) throw error;
-  return data as Category[];
+  // Hidden categories (is_active = false) stay in the database for history but aren't listed,
+  // and neither are categories with no bookable puja yet (e.g. a new category whose pujas are drafts).
+  const { data: used } = await supabase.from('pujas').select('category_id').eq('is_active', true);
+  const withPujas = new Set((used || []).map((r) => r.category_id as string | null));
+  return (data as Category[]).filter((c) => c.is_active !== false && (!used || withPujas.has(c.id)));
 }
 
 // ---- Pujas ----
@@ -167,8 +171,17 @@ export async function createBooking(input: {
   city: string;
   pincode: string | null;
   instructions: string | null;
-  amount: number;
+  /** Ignored once the marketplace migration is applied: the database calculates every amount. */
+  amount?: number;
   payment_method: string;
+  city_id?: string | null;
+  package_id?: string | null;
+  language?: string | null;
+  ritual_preference?: string | null;
+  gotra?: string | null;
+  muhurat_preference?: string | null;
+  samagri_option?: 'separate' | 'own' | null;
+  payment_plan?: PaymentPlan;
 }): Promise<Booking> {
   const booking_ref = generateRef('PN');
   const { data, error } = await supabase
@@ -198,7 +211,7 @@ export async function createBooking(input: {
         user_id: pandit.profile_id,
         type: 'booking_request',
         title: 'New booking request',
-        body: `${input.customer_name} requested ${input.puja_name} on ${when} at ${input.scheduled_time} in ${input.city}. Tap to accept or decline.`,
+        body: `${input.customer_name} requested ${booking.puja_name} on ${when} at ${input.scheduled_time} in ${booking.city}. Tap to accept or decline.`,
         // Opens the pandit's Bookings tab with this request's details.
         link: `/pandit-dashboard/bookings?booking=${booking.id}`,
       });
@@ -217,8 +230,9 @@ export async function updateBookingStatus(
   bookingId: string,
   status: BookingStatus,
   from: BookingStatus[] = ['pending', 'confirmed'],
+  cancellationReason?: string,
 ): Promise<Booking> {
-  return changeBookingStatus(bookingId, status, { from });
+  return changeBookingStatus(bookingId, status, { from, cancellationReason });
 }
 
 export async function updatePaymentStatus(

@@ -2,6 +2,7 @@ import { Link } from '@/lib/router';
 import { useAuth, ROLE_HOME } from '@/lib/auth';
 import type { UserRole } from '@/types';
 import { Ornament } from '@/components/ui';
+import localCities from '@/content/local-cities.json';
 import { Mail, Phone, MapPin, Instagram, Facebook, Twitter, Youtube, ShieldCheck, BadgeCheck, Headphones, Calendar, ArrowRight } from 'lucide-react';
 
 const linkColumns = [
@@ -11,16 +12,17 @@ const linkColumns = [
       { label: 'All Pujas', to: '/explore' },
       { label: 'Find a Pandit', to: '/pandits' },
       { label: 'Samagri Store', to: '/samagri' },
+      { label: 'Guides & FAQs', to: '/guides' },
       { label: 'AI Assistant', to: '/ai-assistant' },
     ],
   },
   {
-    title: 'Popular',
+    title: 'Puja Guides',
     links: [
-      { label: 'Griha Pravesh', to: '/explore?q=Griha Pravesh' },
-      { label: 'Lakshmi Puja', to: '/explore?q=Lakshmi' },
-      { label: 'Satyanarayan Katha', to: '/explore?q=Satyanarayan' },
-      { label: 'Rudrabhishek', to: '/explore?q=Rudrabhishek' },
+      { label: 'Griha Pravesh', to: '/pujas/griha-pravesh-puja' },
+      { label: 'Lakshmi Puja', to: '/pujas/lakshmi-puja' },
+      { label: 'Satyanarayan Katha', to: '/pujas/satyanarayan-katha' },
+      { label: 'Rudrabhishek', to: '/pujas/rudrabhishek' },
     ],
   },
 ];
@@ -133,7 +135,7 @@ export function Footer() {
         <div className="mt-12 grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
             { icon: BadgeCheck, title: 'Verified pandits', desc: 'Profiles reviewed before listing' },
-            { icon: ShieldCheck, title: 'Transparent requests', desc: 'Nothing is charged without confirmation' },
+            { icon: ShieldCheck, title: 'Transparent requests', desc: 'Full price breakdown before you confirm' },
             { icon: Headphones, title: 'Real support', desc: 'Talk to our team before your ceremony' },
           ].map(({ icon: Icon, title, desc }) => (
             <div key={title} className="flex items-center gap-3 rounded-2xl border border-cream-50/10 bg-cream-50/[.03] px-4 py-3">
@@ -146,14 +148,23 @@ export function Footer() {
           ))}
         </div>
 
+        <nav aria-label="Pandits by city" className="mt-10">
+          <h4 className="text-accent-300 font-semibold mb-3 text-[11px] uppercase tracking-[.2em]">Book a pandit near you</h4>
+          <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+            {localCities.map((c) => (
+              <li key={c.slug}><Link to={`/pandit-in/${c.slug}`} className="text-cream-200/80 hover:text-cream-50">Pandit in {c.display}</Link></li>
+            ))}
+          </ul>
+        </nav>
+
         <div className="flex justify-center mt-10"><Ornament light /></div>
 
         <div className="mt-6 flex flex-col md:flex-row items-center justify-between gap-3 text-xs text-cream-200/50 text-center">
-          <p>© 2026 PujaNow. All rights reserved. Booking and payment status remain pending until confirmed.</p>
+          <p>© 2026 PujaNow. All rights reserved.</p>
           <div className="flex gap-5">
             <a href="#" onClick={(e) => e.preventDefault()} className="hover:text-cream-100">Privacy Policy</a>
             <a href="#" onClick={(e) => e.preventDefault()} className="hover:text-cream-100">Terms of Service</a>
-            <a href="#" onClick={(e) => e.preventDefault()} className="hover:text-cream-100">Refund Policy</a>
+            <Link to="/guides" className="hover:text-cream-100">Refund Policy</Link>
           </div>
         </div>
       </div>

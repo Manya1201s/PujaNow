@@ -4,6 +4,10 @@ import type { Pandit } from '@/types';
 import { PanditCard } from '@/components/cards';
 import { EmptyState, PageHero, SkeletonGrid, Drawer, FilterGroup, RadioRow } from '@/components/ui';
 import { getQueryParam } from '@/lib/hooks';
+import { useCity } from '@/lib/city';
+import { fetchPanditsAvailableOn } from '@/lib/guides';
+import { todayInIndia } from '@/lib/bookingRequests';
+import { useDocumentMeta } from '@/lib/seo';
 import { cn, uniqueLabels } from '@/lib/utils';
 import { Search, MapPin, X, SlidersHorizontal, Users, Star } from 'lucide-react';
 
@@ -23,6 +27,7 @@ const ratingOptions = [
 ];
 
 export function FindPanditPage() {
+  const { city, availability, openPicker } = useCity();
   const [pandits, setPandits] = useState<Pandit[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState(() => getQueryParam('q'));
@@ -34,6 +39,26 @@ export function FindPanditPage() {
   const [availableOnly, setAvailableOnly] = useState(false);
   const [sort, setSort] = useState<Sort>('rating');
   const [showFilters, setShowFilters] = useState(false);
+  const [freeOn, setFreeOn] = useState('');
+  const [freeIds, setFreeIds] = useState<Set<string> | null>(null);
+  const [freeError, setFreeError] = useState('');
+  const today = todayInIndia();
+
+  useDocumentMeta({
+    title: city ? `Find a Pandit in ${city.name}` : 'Find a Pandit',
+    description: 'Search verified pandits by city, language, specialisation, experience and the date you need them.',
+  });
+
+  // "Free on this date": verified pandits working that weekday and not on a day off (server-side).
+  useEffect(() => {
+    if (!freeOn) { setFreeIds(null); setFreeError(''); return; }
+    let cancelled = false;
+    setFreeIds(null);
+    fetchPanditsAvailableOn(freeOn, city?.id ?? null)
+      .then((ids) => { if (!cancelled) { setFreeIds(ids); setFreeError(''); } })
+      .catch(() => { if (!cancelled) { setFreeIds(null); setFreeError('Date availability is not available yet.'); } });
+    return () => { cancelled = true; };
+  }, [freeOn, city?.id]);
 
   useEffect(() => {
     fetchPandits()
@@ -49,11 +74,16 @@ export function FindPanditPage() {
   const allCities = useMemo(() => uniqueLabels(pandits.map((p) => p.location.split(',')[0])), [pandits]);
   const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+  // With a city selected (and no typed location), show only pandits with service-city data for it.
+  const cityFilter = city && availability && !location.trim() ? availability.panditIds : null;
+
   const filtered = useMemo(() => {
     const s = search.trim().toLowerCase();
     const loc = location.trim().toLowerCase();
     const list = pandits.filter(
       (p) =>
+        (!cityFilter || cityFilter.has(p.id)) &&
+        (!freeOn || (freeIds !== null && freeIds.has(p.id))) &&
         (!s || p.display_name.toLowerCase().includes(s) || p.specializations.some((sp) => sp.toLowerCase().includes(s))) &&
         (!loc || p.location.toLowerCase().includes(loc)) &&
         (!specialization || p.specializations.some((sp) => sameText(sp, specialization))) &&
@@ -69,17 +99,27 @@ export function FindPanditPage() {
       bookings: (a, b) => b.total_bookings - a.total_bookings,
     };
     return [...list].sort(sorters[sort]);
-  }, [pandits, search, location, specialization, minExperience, minRating, languages, availableOnly, sort]);
+  }, [pandits, cityFilter, freeOn, freeIds, search, location, specialization, minExperience, minRating, languages, availableOnly, sort]);
 
   const toggleLanguage = (l: string) => setLanguages((prev) => (prev.includes(l) ? prev.filter((x) => x !== l) : [...prev, l]));
 
-  const activeCount = [specialization, minExperience, minRating, languages.length, availableOnly].filter(Boolean).length;
+  const activeCount = [specialization, minExperience, minRating, languages.length, availableOnly, freeOn].filter(Boolean).length;
   const clearAll = () => {
-    setSearch(''); setLocation(''); setSpecialization(''); setMinExperience(0); setMinRating(0); setLanguages([]); setAvailableOnly(false);
+    setSearch(''); setLocation(''); setSpecialization(''); setMinExperience(0); setMinRating(0); setLanguages([]); setAvailableOnly(false); setFreeOn('');
   };
 
   const filterPanel = (
     <>
+      <FilterGroup title="Free on this date">
+        <label htmlFor="free-on" className="sr-only">Free on this date</label>
+        <div className="flex gap-2">
+          <input id="free-on" type="date" min={today} value={freeOn} onChange={(e) => setFreeOn(e.target.value)} className="input py-2 text-sm flex-1 min-w-0" />
+          {freeOn && <button onClick={() => setFreeOn('')} className="icon-btn w-9 h-9 border border-cream-300" aria-label="Clear date"><X size={14} /></button>}
+        </div>
+        <p className="text-[11px] text-charcoal-500 mt-2">
+          {freeError || (freeOn && freeIds === null ? 'Checking availability…' : 'Shows pandits who work that day and are not on leave.')}
+        </p>
+      </FilterGroup>
       <FilterGroup title="Availability">
         <button
           type="button"
@@ -192,7 +232,8 @@ export function FindPanditPage() {
           <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
               <p className="text-sm text-charcoal-500">
-                {loading ? 'Finding pandits…' : <><span className="font-semibold text-charcoal-800">{filtered.length}</span> verified pandit{filtered.length !== 1 ? 's' : ''}</>}
+                {loading ? 'Finding pandits…' : <><span className="font-semibold text-charcoal-800">{filtered.length}</span> verified pandit{filtered.length !== 1 ? 's' : ''}{cityFilter && city ? <> serving <span className="font-semibold text-charcoal-800">{city.name}</span></> : null}</>}
+                {city && <button onClick={openPicker} className="ml-2 text-xs font-medium text-primary-700 hover:underline">Change city</button>}
               </p>
               <div className="flex items-center gap-2">
                 <button onClick={() => setShowFilters(true)} className="lg:hidden chip">
@@ -218,8 +259,10 @@ export function FindPanditPage() {
               <div className="card">
                 <EmptyState
                   icon={<Users size={32} />}
-                  title="No pandits match your search"
-                  description="Try another city, broaden your filters or search by a different ritual."
+                  title={cityFilter && city && activeCount === 0 && !search ? `No verified pandits in ${city.name} yet` : 'No pandits match your search'}
+                  description={cityFilter && city && activeCount === 0 && !search
+                    ? 'Pandits appear here once they are verified and serve your city. Try a nearby city.'
+                    : 'Try another city, broaden your filters or search by a different ritual.'}
                   action={<button onClick={clearAll} className="btn-primary">Clear filters</button>}
                 />
               </div>

@@ -6,6 +6,7 @@ import { cn, timeAgo } from '@/lib/utils';
 import type { Notification, Category, UserRole } from '@/types';
 import { fetchNotifications, markAllNotificationsRead, markNotificationRead, fetchCategories } from '@/lib/data';
 import { categoryIcon } from '@/components/categoryIcons';
+import { CityButton } from '@/components/CityPicker';
 import {
   Menu, X, Bell, ShoppingBag, User, ChevronDown, Calendar, LogOut, Search,
   ArrowRight, LayoutDashboard, Package, Heart, Flower2, Users, MessageCircle, BookOpenText, Sparkles, CalendarClock, ClipboardCheck, type LucideIcon,
@@ -14,6 +15,7 @@ import {
 const navLinks = [
   { label: 'Find a Pandit', to: '/pandits' },
   { label: 'Samagri', to: '/samagri' },
+  { label: 'Guides', to: '/guides' },
   { label: 'AI Assistant', to: '/ai-assistant' },
 ];
 
@@ -37,6 +39,8 @@ const accountLinks: Record<UserRole, { to: string; icon: LucideIcon; label: stri
   ],
   admin: [
     { to: '/admin', icon: LayoutDashboard, label: 'Admin Console' },
+    { to: '/admin/bookings', icon: Calendar, label: 'Bookings' },
+    { to: '/admin/catalogue', icon: Sparkles, label: 'Catalogue & Pricing' },
     { to: '/admin/pandits', icon: ClipboardCheck, label: 'Pandit Applications' },
     { to: '/admin/users', icon: Users, label: 'Users' },
     { to: '/admin/notifications', icon: Bell, label: 'Notifications' },
@@ -186,7 +190,7 @@ export function Navbar() {
                 <div className="absolute left-1/2 -translate-x-1/2 top-full pt-3 w-[560px]">
                   <div className="bg-cream-50 rounded-3xl shadow-elevated border border-cream-300 overflow-hidden animate-slide-down grid grid-cols-[1fr_190px]">
                     <div className="p-4">
-                      <p className="text-[11px] uppercase tracking-[.2em] text-charcoal-400 font-semibold px-3 mb-2">Browse by intention</p>
+                      <p className="text-[11px] uppercase tracking-[.2em] text-charcoal-400 font-semibold px-3 mb-2">Browse by category</p>
                       <div className="grid grid-cols-2 gap-1">
                         {categories.map((c) => {
                           const Icon = categoryIcon(c.icon);
@@ -223,7 +227,8 @@ export function Navbar() {
             ))}
           </div>
 
-          <div className="flex items-center gap-0.5 sm:gap-1">
+          <div className="flex items-center gap-0.5 sm:gap-1 min-w-0">
+            <CityButton light={overlay} className="hidden sm:inline-flex max-w-[11rem]" />
             <button onClick={() => setSearchOpen(true)} className={iconClass} aria-label="Search">
               <Search size={19} />
             </button>
@@ -364,6 +369,8 @@ export function Navbar() {
                   <Link to="/auth?mode=signup" className="btn-primary">Sign Up</Link>
                 </div>
               )}
+
+              <CityButton className="w-full justify-start border border-cream-300 bg-cream-100 mb-5 py-2.5" />
 
               <p className="text-[11px] uppercase tracking-[.2em] text-charcoal-400 font-semibold mb-2 px-1">Discover</p>
               <div className="flex flex-col gap-0.5">

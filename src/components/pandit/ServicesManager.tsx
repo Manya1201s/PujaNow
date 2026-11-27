@@ -6,6 +6,7 @@ import {
 } from '@/lib/panditManagement';
 import type { Pandit, PanditService } from '@/types';
 import { SectionTitle } from '@/components/DashboardShell';
+import { ServiceCities } from '@/components/pandit/ServiceCities';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { formatDuration, formatINR } from '@/lib/utils';
 import { Plus, Trash2, Save, Sparkles, Clock } from 'lucide-react';
@@ -69,6 +70,8 @@ export function ServicesManager({ pandit }: { pandit: Pandit }) {
   return (
     <div>
       <SectionTitle title="Services & Pricing" subtitle="The pujas you perform and your dakshina for each." />
+
+      <ServiceCities panditId={pandit.id} />
 
       <div className="card p-5 mb-5">
         <p className="text-sm font-semibold text-charcoal-800">Add a puja</p>

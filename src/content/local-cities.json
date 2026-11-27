@@ -1,0 +1,92 @@
+[
+  {
+    "slug": "noida",
+    "cityName": "Noida",
+    "display": "Noida",
+    "region": "Gautam Buddh Nagar, Uttar Pradesh",
+    "title": "Book a Pandit in Noida",
+    "description": "Book verified pandits in Noida for Griha Pravesh, Satyanarayan Katha, Rudrabhishek and more. See real availability, languages and package prices before you book.",
+    "intro": "Noida's apartment societies and sectors are home to families from every part of India, and many keep the rituals of their home region. PujaNow lists pandits who have chosen to serve Noida, so you can compare their languages, experience and published availability, and book the ceremony your family follows.",
+    "tips": [
+      "Housing societies often ask for visitor and vehicle details in advance. Add your tower, flat number and gate instructions to the address so the pandit is not delayed at the gate.",
+      "Many societies restrict open flames on balconies and in common areas. If your ceremony includes a havan, mention it in your ritual requirements and check your society's rules.",
+      "Weekend muhurats around housewarming season fill early. Book as soon as your date is fixed."
+    ],
+    "nearby": ["greater-noida", "delhi", "ghaziabad"]
+  },
+  {
+    "slug": "greater-noida",
+    "cityName": "Greater Noida",
+    "display": "Greater Noida",
+    "region": "Gautam Buddh Nagar, Uttar Pradesh",
+    "title": "Book a Pandit in Greater Noida",
+    "description": "Find verified pandits who serve Greater Noida for housewarming, Vastu Shanti, Satyanarayan Katha and family sanskars, with clear package pricing.",
+    "intro": "Greater Noida has many newly completed homes, which makes Griha Pravesh and Vastu Shanti among the most requested ceremonies here. PujaNow shows only pandits who have listed Greater Noida as a city they serve, along with the pujas they perform and when they are free.",
+    "tips": [
+      "For a new home that is not fully furnished, tell the pandit what is already in place so they can plan the seating and the kalash placement.",
+      "Distances between sectors can be long. Share a landmark and a contact number that will be reachable on the day.",
+      "If the society has not yet handed over common facilities, confirm parking and lift access before the ceremony."
+    ],
+    "nearby": ["noida", "ghaziabad", "faridabad"]
+  },
+  {
+    "slug": "delhi",
+    "cityName": "Delhi",
+    "display": "Delhi",
+    "region": "National Capital Territory of Delhi",
+    "title": "Book a Pandit in Delhi",
+    "description": "Book verified pandits in Delhi for Lakshmi Puja, Sundarkand Path, Navagraha Shanti and other ceremonies. Compare languages, experience and availability.",
+    "intro": "From old family homes to new apartments, Delhi households keep a wide range of traditions, including Purvanchali, Punjabi, Bengali and South Indian customs. PujaNow lets you choose your regional tradition and language when booking, so the pandit can prepare for your family's way of doing things.",
+    "tips": [
+      "Traffic can vary widely by time of day. Morning muhurats are easier to keep if you book the pandit's earliest available slot.",
+      "Mention the nearest metro station or a landmark in your address to help the pandit find you quickly.",
+      "During festival weeks such as Navratri and Diwali, pandits are booked well ahead. Book early for those dates."
+    ],
+    "nearby": ["noida", "gurugram", "ghaziabad", "faridabad"]
+  },
+  {
+    "slug": "ghaziabad",
+    "cityName": "Ghaziabad",
+    "display": "Ghaziabad",
+    "region": "Ghaziabad district, Uttar Pradesh",
+    "title": "Book a Pandit in Ghaziabad",
+    "description": "Book verified pandits who serve Ghaziabad for home pujas, katha and family sanskars, with real availability and transparent pricing.",
+    "intro": "Ghaziabad families often combine a puja with a gathering of relatives, from Satyanarayan Katha after a milestone to Sundarkand Path on a Tuesday evening. PujaNow shows the pandits who serve Ghaziabad and the ceremonies they offer, with the full price breakdown before you confirm.",
+    "tips": [
+      "For katha or path with many guests, let the pandit know the expected number of people so prasad and seating can be planned.",
+      "Share whether you would like bhajans with Sundarkand or Hanuman Chalisa so the pandit can come prepared.",
+      "Add gate, tower and flat details to your address for apartment complexes."
+    ],
+    "nearby": ["noida", "delhi", "greater-noida"]
+  },
+  {
+    "slug": "gurgaon",
+    "cityName": "Gurugram",
+    "display": "Gurgaon (Gurugram)",
+    "region": "Gurugram district, Haryana",
+    "title": "Book a Pandit in Gurgaon (Gurugram)",
+    "description": "Book verified pandits in Gurgaon (Gurugram) for housewarming, office opening pujas, Lakshmi Puja and more, with real availability and package prices.",
+    "intro": "Gurugram is home to many working professionals and new offices, so weekend housewarmings and office or shop opening pujas are common. PujaNow lists pandits who serve Gurugram, with the languages they speak, the pujas they perform and the days they are available.",
+    "tips": [
+      "For an office or shop opening, book outside business hours or check building rules about incense and havan.",
+      "Gated communities often need the pandit's name in advance for entry. Your booking shows the pandit's name once they accept.",
+      "Weekend mornings are popular. Choose a weekday if your muhurat allows it for wider availability."
+    ],
+    "nearby": ["delhi", "faridabad"]
+  },
+  {
+    "slug": "faridabad",
+    "cityName": "Faridabad",
+    "display": "Faridabad",
+    "region": "Faridabad district, Haryana",
+    "title": "Book a Pandit in Faridabad",
+    "description": "Find verified pandits who serve Faridabad for Griha Pravesh, Durga Puja, Rudrabhishek and family ceremonies, with clear pricing and availability.",
+    "intro": "Faridabad's established neighbourhoods and newer sectors both see steady demand for family ceremonies, from Navratri Durga Puja to Rudrabhishek in Shravan. PujaNow shows only pandits who have chosen to serve Faridabad, so what you see is what you can actually book.",
+    "tips": [
+      "During Shravan Mondays and Navratri, morning slots fill quickly. Book as early as you can.",
+      "If you need samagri delivered, add it to your cart from the puja page before you book.",
+      "Share a landmark with your address, especially in newer sectors."
+    ],
+    "nearby": ["delhi", "gurugram", "noida"]
+  }
+]

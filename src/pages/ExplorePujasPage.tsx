@@ -4,6 +4,9 @@ import type { Puja, Category } from '@/types';
 import { PujaCard } from '@/components/cards';
 import { EmptyState, PageHero, SkeletonGrid, Drawer, FilterGroup, RadioRow } from '@/components/ui';
 import { useDebounced, getQueryParam } from '@/lib/hooks';
+import { useCity } from '@/lib/city';
+import { smartSearch } from '@/lib/guides';
+import { useDocumentMeta } from '@/lib/seo';
 import { cn } from '@/lib/utils';
 import { Search, SlidersHorizontal, X, Flower2 } from 'lucide-react';
 
@@ -26,6 +29,9 @@ const durations = [
 ];
 
 export function ExplorePujasPage() {
+  const { city, cities, availability, setCity } = useCity();
+  // On by default once a city is chosen: show pujas a verified pandit there actually offers.
+  const [cityOnly, setCityOnly] = useState(true);
   const [pujas, setPujas] = useState<Puja[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,25 +50,43 @@ export function ExplorePujasPage() {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    fetchPujas({ search: debouncedSearch || undefined, sort })
+    // All active pujas are loaded once; searching happens below (name, occasion, category, city).
+    fetchPujas({ sort })
       .then((data) => { if (active) setPujas(data); })
       .catch(console.error)
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [debouncedSearch, sort]);
+  }, [sort]);
+
+  const searched = useMemo(() => smartSearch(debouncedSearch, pujas, categories, cities), [debouncedSearch, pujas, categories, cities]);
+
+  // "griha pravesh in noida": switch the selected city to the one named in the search.
+  useEffect(() => {
+    if (searched.city && searched.city.id !== city?.id) { setCity(searched.city); setCityOnly(true); }
+  }, [searched.city]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useDocumentMeta({
+    title: city ? `Pujas Available in ${city.name}` : 'Explore Pujas',
+    description: 'Browse authentic Hindu pujas by occasion and category, with ritual guides, samagri lists and transparent package prices.',
+  });
 
   const filtered = useMemo(() => {
+    // Searching keeps relevance order unless the visitor picked a price sort.
+    const base = debouncedSearch && sort === 'popularity' ? searched.pujas : pujas.filter((p) => !debouncedSearch || searched.pujas.includes(p));
     const pr = priceRanges.find((r) => r.id === price) || priceRanges[0];
     const du = durations.find((d) => d.id === duration) || durations[0];
-    return pujas.filter(
+    const inCity = cityOnly && city && availability ? availability.pujaIds : null;
+    return base.filter(
       (p) =>
+        (!inCity || inCity.has(p.id)) &&
         (!category || p.category?.slug === category) &&
         p.starting_price >= pr.min && p.starting_price <= pr.max &&
         p.duration_mins >= du.min && p.duration_mins <= du.max,
     );
-  }, [pujas, category, price, duration]);
+  }, [pujas, searched, debouncedSearch, sort, category, price, duration, cityOnly, city, availability]);
 
   const activeFilters = [
+    cityOnly && city && { key: 'city', label: `Available in ${city.name}`, clear: () => setCityOnly(false) },
     category && { key: 'category', label: categories.find((c) => c.slug === category)?.name || category, clear: () => setCategory('') },
     price && { key: 'price', label: priceRanges.find((r) => r.id === price)?.label || '', clear: () => setPrice('') },
     duration && { key: 'duration', label: durations.find((d) => d.id === duration)?.label || '', clear: () => setDuration('') },
@@ -73,7 +97,13 @@ export function ExplorePujasPage() {
 
   const filterPanel = (
     <>
-      <FilterGroup title="Intention">
+      {city && (
+        <FilterGroup title="Location">
+          <RadioRow checked={cityOnly} onClick={() => setCityOnly(true)}>Available in {city.name}</RadioRow>
+          <RadioRow checked={!cityOnly} onClick={() => setCityOnly(false)}>All pujas</RadioRow>
+        </FilterGroup>
+      )}
+      <FilterGroup title="Category">
         <div className="flex flex-col gap-0.5">
           <RadioRow checked={!category} onClick={() => setCategory('')}>All categories</RadioRow>
           {categories.map((c) => (
@@ -110,7 +140,7 @@ export function ExplorePujasPage() {
           <Search size={18} className="text-primary-600 ml-4 shrink-0" />
           <input
             type="text"
-            placeholder="Search by name or purpose, e.g. ‘prosperity’"
+            placeholder="Puja, occasion or city, e.g. ‘new home in Noida’"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="flex-1 min-w-0 py-3 bg-transparent text-charcoal-800 placeholder-charcoal-400 focus:outline-none text-[15px]"
@@ -186,8 +216,10 @@ export function ExplorePujasPage() {
               <div className="card">
                 <EmptyState
                   icon={<Flower2 size={32} />}
-                  title="No pujas match these filters"
-                  description="Try a broader search or remove a filter to see more ceremonies."
+                  title={cityOnly && city && activeFilters.length === 1 ? `No pujas are available in ${city.name} yet` : 'No pujas match these filters'}
+                  description={cityOnly && city && activeFilters.length === 1
+                    ? 'Verified pandits in your city will appear as they join. You can still browse all pujas.'
+                    : 'Try a broader search or remove a filter to see more ceremonies.'}
                   action={<button onClick={clearAll} className="btn-primary">Clear filters</button>}
                 />
               </div>

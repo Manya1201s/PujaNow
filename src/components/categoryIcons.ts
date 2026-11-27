@@ -1,4 +1,7 @@
-import { createLucideIcon, Gem, Heart, Shield, Sunrise, PartyPopper, Flower2, type LucideIcon } from 'lucide-react';
+import {
+  createLucideIcon, Gem, Heart, Shield, Sunrise, PartyPopper, Flower2, Flame, Home, HeartHandshake, Briefcase, Video,
+  type LucideIcon,
+} from 'lucide-react';
 
 /**
  * Lotus: peace, purity and spiritual calm. Lucide has no lotus, so it is drawn on the same
@@ -21,6 +24,12 @@ const icons: Record<string, LucideIcon> = {
   Shield,
   Rocket: Sunrise,
   PartyPopper,
+  // Service categories (marketplace migration)
+  Flame,
+  Home,
+  HeartHandshake,
+  Briefcase,
+  Video,
 };
 
 export function categoryIcon(name: string | null | undefined): LucideIcon {

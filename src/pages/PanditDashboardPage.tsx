@@ -12,6 +12,7 @@ import { ServicesManager } from '@/components/pandit/ServicesManager';
 import { AvailabilityManager } from '@/components/pandit/AvailabilityManager';
 import { PanditBookings } from '@/components/pandit/PanditBookings';
 import { countPendingRequests } from '@/lib/bookingRequests';
+import { fetchPanditCityIds } from '@/lib/marketplace';
 import { getQueryParam } from '@/lib/hooks';
 import { formatDate, formatINR, firstName, cn } from '@/lib/utils';
 import {
@@ -108,12 +109,12 @@ function CreateProfilePrompt({ onEdit }: { onEdit: () => void }) {
 }
 
 function Overview({ pandit, go, pendingRequests }: { pandit: Pandit | null; go: (t: Tab) => void; pendingRequests: number }) {
-  const [counts, setCounts] = useState<{ services: number; slots: number } | null>(null);
+  const [counts, setCounts] = useState<{ services: number; slots: number; cities: number | null } | null>(null);
 
   useEffect(() => {
     if (!pandit) return;
-    Promise.all([fetchPanditServices(pandit.id), fetchWeeklySlots(pandit.id)])
-      .then(([s, w]) => setCounts({ services: s.length, slots: w.length }))
+    Promise.all([fetchPanditServices(pandit.id), fetchWeeklySlots(pandit.id), fetchPanditCityIds(pandit.id).catch(() => null)])
+      .then(([s, w, c]) => setCounts({ services: s.length, slots: w.length, cities: c ? c.length : null }))
       .catch(() => setCounts(null));
   }, [pandit?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -125,6 +126,8 @@ function Overview({ pandit, go, pendingRequests }: { pandit: Pandit | null; go: 
     { done: Boolean(pandit.photo_url), label: 'Add a profile photo', tab: 'profile' },
     { done: (pandit.bio || '').trim().length >= 30, label: 'Write a short introduction about yourself', tab: 'profile' },
     { done: (counts?.services ?? 0) > 0, label: 'Add the pujas you perform with your pricing', tab: 'services' },
+    // Only shown once the marketplace database update is applied (cities === null before that).
+    ...(counts?.cities === null || counts === null ? [] : [{ done: counts.cities > 0, label: 'Add the cities you serve', tab: 'services' as Tab }]),
     { done: (counts?.slots ?? 0) > 0, label: 'Set your weekly availability', tab: 'availability' },
   ];
   const doneCount = checklist.filter((c) => c.done).length;

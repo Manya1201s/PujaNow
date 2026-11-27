@@ -5,7 +5,12 @@ import { useToast } from '@/lib/toast';
 import type { Pandit, Review } from '@/types';
 import { LoadingState, ErrorState, Stars, EmptyState, Breadcrumbs, Reveal } from '@/components/ui';
 import { SavePanditButton } from '@/components/cards';
-import { formatINR, formatDate, formatRating, displayCase, cn } from '@/lib/utils';
+import { useCity } from '@/lib/city';
+import { useDocumentMeta } from '@/lib/seo';
+import { fetchPanditPublicDetails, nextAvailableDates, type PanditPublicDetails } from '@/lib/guides';
+import { todayInIndia } from '@/lib/bookingRequests';
+import { WEEKDAYS, formatTime } from '@/lib/panditManagement';
+import { formatINR, formatDate, formatRating, formatDuration, displayCase, cn } from '@/lib/utils';
 import {
   MapPin, Languages, BadgeCheck, Calendar, Award, Users, Star, Navigation, Share2, ArrowUpRight,
   ShieldCheck, Clock, MessageSquareQuote,
@@ -18,6 +23,9 @@ export function PanditDetailPage({ id }: { id: string }) {
   const [reviews, setReviews] = useState<(Review & { customer_name?: string })[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [details, setDetails] = useState<PanditPublicDetails | null>(null);
+  const { cities } = useCity();
+  const today = todayInIndia();
 
   useEffect(() => {
     setLoading(true);
@@ -26,10 +34,19 @@ export function PanditDetailPage({ id }: { id: string }) {
         if (!p) { setError('Pandit not found'); return; }
         setPandit(p);
         fetchReviewsForPandit(p.id).then(setReviews).catch(() => {});
+        const [y, m, d] = today.split('-').map(Number);
+        const to = new Date(Date.UTC(y, m - 1, d + 60)).toISOString().slice(0, 10);
+        fetchPanditPublicDetails(p, today, to).then(setDetails).catch(() => setDetails(null));
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [id]);
+  }, [id, today]);
+
+  useDocumentMeta(pandit ? {
+    title: `${pandit.display_name}, Pandit in ${displayCase(pandit.location).split(',').pop()?.trim()}`,
+    description: `${pandit.display_name}: ${pandit.experience_years} years of experience, speaks ${pandit.languages.join(', ')}. ${pandit.specializations.slice(0, 3).join(', ')}. View availability and book on PujaNow.`.slice(0, 160),
+    image: pandit.photo_url,
+  } : null);
 
   if (loading) return <div className="pt-24"><LoadingState label="Loading pandit profile…" /></div>;
   if (error || !pandit) return <div className="pt-24"><ErrorState message={error || 'Pandit not found'} onRetry={() => navigate('/pandits')} /></div>;
@@ -166,15 +183,99 @@ export function PanditDetailPage({ id }: { id: string }) {
                   </div>
                 </div>
                 <div className="rounded-2xl bg-cream-50 border border-cream-300 p-5">
-                  <h3 className="font-display text-lg font-semibold flex items-center gap-2"><Clock size={18} className="text-primary-600" /> Availability</h3>
-                  <p className={cn('mt-4 text-sm font-medium flex items-center gap-2', pandit.is_available ? 'text-success-700' : 'text-charcoal-500')}>
-                    <span className={cn('w-2 h-2 rounded-full', pandit.is_available ? 'bg-success-500' : 'bg-charcoal-300')} />
-                    {pandit.is_available ? 'Accepting new bookings' : 'Not accepting bookings right now'}
-                  </p>
-                  <p className="text-sm text-charcoal-500 mt-2">Serves within {pandit.service_radius_km} km of {city}.</p>
+                  <h3 className="font-display text-lg font-semibold flex items-center gap-2"><MapPin size={18} className="text-primary-600" /> Cities served</h3>
+                  {details === null ? (
+                    <p className="text-sm text-charcoal-500 mt-4">Loading…</p>
+                  ) : details.cityIds.length === 0 ? (
+                    <p className="text-sm text-charcoal-500 mt-4">This pandit has not listed service cities yet.</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2 mt-4">
+                      {details.cityIds.map((cid) => {
+                        const c = cities.find((x) => x.id === cid);
+                        return c ? <span key={cid} className="chip text-xs cursor-default">{c.name}</span> : null;
+                      })}
+                    </div>
+                  )}
+                  <p className="text-xs text-charcoal-500 mt-3">Based in {city}.</p>
                 </div>
               </div>
             </Reveal>
+
+            {/* Availability */}
+            <Reveal>
+              <p className="eyebrow mb-3">Booking availability</p>
+              <h2 className="font-display text-3xl font-semibold text-charcoal-800">When {pandit.display_name.split(' ').slice(0, 2).join(' ')} is available</h2>
+              <p className={cn('mt-3 text-sm font-medium flex items-center gap-2', pandit.is_available ? 'text-success-700' : 'text-charcoal-500')}>
+                <span className={cn('w-2 h-2 rounded-full', pandit.is_available ? 'bg-success-500' : 'bg-charcoal-300')} />
+                {pandit.is_available ? 'Accepting new bookings' : 'Not accepting bookings right now'}
+              </p>
+              {details && (
+                <div className="grid sm:grid-cols-2 gap-4 mt-6">
+                  <div className="rounded-2xl bg-cream-50 border border-cream-300 p-5">
+                    <h3 className="font-display text-lg font-semibold flex items-center gap-2"><Clock size={18} className="text-primary-600" /> Weekly hours</h3>
+                    {details.weekly.length === 0 ? (
+                      <p className="text-sm text-charcoal-500 mt-3">Working hours not published yet. The pandit confirms the time when accepting a booking.</p>
+                    ) : (
+                      <dl className="mt-3 space-y-1.5 text-sm">
+                        {WEEKDAYS.map((day, i) => {
+                          const slots = details.weekly.filter((w) => w.weekday === i);
+                          return (
+                            <div key={day} className="flex justify-between gap-3">
+                              <dt className="text-charcoal-600 w-24 shrink-0">{day}</dt>
+                              <dd className={cn('text-right', slots.length ? 'text-charcoal-800' : 'text-charcoal-400')}>
+                                {slots.length ? slots.map((s) => `${formatTime(s.start_time)} to ${formatTime(s.end_time)}`).join(', ') : 'Not available'}
+                              </dd>
+                            </div>
+                          );
+                        })}
+                      </dl>
+                    )}
+                  </div>
+                  <div className="rounded-2xl bg-cream-50 border border-cream-300 p-5">
+                    <h3 className="font-display text-lg font-semibold flex items-center gap-2"><Calendar size={18} className="text-primary-600" /> Next available dates</h3>
+                    {!pandit.is_available ? (
+                      <p className="text-sm text-charcoal-500 mt-3">Not taking bookings at the moment.</p>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap gap-2 mt-3">
+                          {nextAvailableDates(details, today).map((iso) => {
+                            const [y, m, d] = iso.split('-').map(Number);
+                            const dt = new Date(y, m - 1, d);
+                            return (
+                              <Link key={iso} to={`${bookUrl}`} className="rounded-xl border border-cream-300 bg-cream-100 hover:border-accent-300 px-3 py-2 text-center min-w-[4.5rem]">
+                                <span className="block text-[11px] uppercase text-charcoal-500">{dt.toLocaleDateString('en-IN', { weekday: 'short' })}</span>
+                                <span className="block font-display text-lg font-semibold text-charcoal-800 leading-tight">{d}</span>
+                                <span className="block text-[11px] text-charcoal-500">{dt.toLocaleDateString('en-IN', { month: 'short' })}</span>
+                              </Link>
+                            );
+                          })}
+                        </div>
+                        <p className="text-xs text-charcoal-500 mt-3">Based on published hours and days off. Exact time slots are confirmed when you book.</p>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </Reveal>
+
+            {/* Pujas offered */}
+            {details && details.services.length > 0 && (
+              <Reveal>
+                <p className="eyebrow mb-3">Ceremonies</p>
+                <h2 className="font-display text-3xl font-semibold text-charcoal-800">Pujas offered</h2>
+                <div className="card divide-y divide-cream-200 mt-6 overflow-hidden">
+                  {details.services.map(({ puja: pj, price }) => (
+                    <div key={pj.id} className="p-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+                      <div className="flex-1 min-w-0">
+                        <Link to={`/pujas/${pj.slug}`} className="text-sm font-semibold text-charcoal-800 hover:text-primary-700">{pj.name}</Link>
+                        <p className="text-xs text-charcoal-500">{formatDuration(pj.duration_mins)} · dakshina from {formatINR(price)}</p>
+                      </div>
+                      <Link to={`/booking?puja=${pj.slug}&pandit=${pandit.id}`} className="btn-outline py-1.5 px-3 text-sm shrink-0">Book</Link>
+                    </div>
+                  ))}
+                </div>
+              </Reveal>
+            )}
 
             {/* Reviews */}
             <Reveal>
@@ -233,9 +334,9 @@ export function PanditDetailPage({ id }: { id: string }) {
               </div>
               <div className="p-6">
                 <ul className="space-y-3 text-sm text-charcoal-600">
-                  {verified && <li className="flex items-center gap-3"><BadgeCheck size={16} className="text-primary-600" /> Identity & credentials verified</li>}
-                  <li className="flex items-center gap-3"><MapPin size={16} className="text-primary-600" /> Comes to your home in {city.split(',')[0]}</li>
-                  <li className="flex items-center gap-3"><ShieldCheck size={16} className="text-primary-600" /> No payment taken until confirmed</li>
+                  {verified && <li className="flex items-center gap-3"><BadgeCheck size={16} className="text-primary-600" /> Profile reviewed and approved by PujaNow{pandit.reviewed_at ? ` on ${formatDate(pandit.reviewed_at)}` : ''}</li>}
+                  <li className="flex items-center gap-3"><MapPin size={16} className="text-primary-600" /> Comes to your home</li>
+                  <li className="flex items-center gap-3"><ShieldCheck size={16} className="text-primary-600" /> Full price breakdown before you confirm</li>
                 </ul>
                 <Link to={bookUrl} className="btn-primary btn-lg w-full mt-6"><Calendar size={16} /> Book Now</Link>
               </div>
