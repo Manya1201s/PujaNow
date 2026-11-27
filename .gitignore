@@ -21,3 +21,12 @@ dist-ssr
 *.sln
 *.sw?
 .env
+
+.vercel
+.env*
+
+# Supabase local temporary files
+supabase/.temp/
+
+# Allow safe environment template
+!.env.example

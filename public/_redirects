@@ -1,0 +1,2 @@
+# Netlify: serve the app for any path that isn't a real file (crawlable pages are real files).
+/*    /index.html   200
