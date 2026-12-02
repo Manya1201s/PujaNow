@@ -63,14 +63,16 @@ function Routes() {
   if ((m = matchRoute('/pandit-in/:slug', cleanPath))) return <CityLandingPage slug={m.slug} />;
 
   // ---- Role-protected areas (the database enforces the same rules through RLS) ----
+  // Keyed by the full path so following a link (e.g. a notification to …/bookings?booking=<id>) while the
+  // dashboard is already open opens that tab and item; switching tabs inside a dashboard doesn't change the URL.
   if (cleanPath === '/dashboard' || (m = matchRoute('/dashboard/:tab', cleanPath))) {
-    return <RequireRole roles={['customer']}><CustomerDashboardPage initialTab={m?.tab} /></RequireRole>;
+    return <RequireRole roles={['customer']}><CustomerDashboardPage key={path} initialTab={m?.tab} /></RequireRole>;
   }
   if (cleanPath === '/pandit-dashboard' || (m = matchRoute('/pandit-dashboard/:tab', cleanPath))) {
-    return <RequireRole roles={['pandit']}><PanditDashboardPage initialTab={m?.tab} /></RequireRole>;
+    return <RequireRole roles={['pandit']}><PanditDashboardPage key={path} initialTab={m?.tab} /></RequireRole>;
   }
   if (cleanPath === '/admin' || (m = matchRoute('/admin/:tab', cleanPath))) {
-    return <RequireRole roles={['admin']}><AdminDashboardPage initialTab={m?.tab} /></RequireRole>;
+    return <RequireRole roles={['admin']}><AdminDashboardPage key={path} initialTab={m?.tab} /></RequireRole>;
   }
 
   return (

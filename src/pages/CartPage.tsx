@@ -3,12 +3,12 @@ import { Link, useRouter } from '@/lib/router';
 import { useCart } from '@/lib/cart';
 import { useAuth } from '@/lib/auth';
 import { useToast } from '@/lib/toast';
-import { createSamagriOrder } from '@/lib/data';
+import { createSamagriOrder, type SamagriPaymentMethod } from '@/lib/data';
 import { EmptyState, Breadcrumbs, Ornament } from '@/components/ui';
 import { formatINR, cn } from '@/lib/utils';
 import { Trash2, Minus, Plus, ShoppingBag, ArrowRight, ArrowLeft, MapPin, Banknote, Smartphone, ShieldCheck, CheckCircle2, Info, Lock } from 'lucide-react';
 
-const paymentOptions = [
+const paymentOptions: { id: SamagriPaymentMethod; label: string; desc: string; icon: typeof Banknote }[] = [
   { id: 'cod', label: 'Cash on delivery', desc: 'Pay in cash when your samagri arrives', icon: Banknote },
   { id: 'upi_on_delivery', label: 'UPI on delivery', desc: 'Scan & pay with any UPI app at your door', icon: Smartphone },
 ];
@@ -20,7 +20,7 @@ export function CartPage() {
   const { show } = useToast();
   const [stage, setStage] = useState<'cart' | 'checkout'>('cart');
   const [form, setForm] = useState({ address: '', city: profile?.location || '', pincode: '' });
-  const [payment, setPayment] = useState('cod');
+  const [payment, setPayment] = useState<SamagriPaymentMethod>('cod');
   const [submitted, setSubmitted] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [placedRef, setPlacedRef] = useState<{ ref: string; total: number } | null>(null);
@@ -28,7 +28,7 @@ export function CartPage() {
   const errors = {
     address: !form.address.trim() ? 'Please enter your delivery address' : '',
     city: !form.city.trim() ? 'Please enter your city' : '',
-    pincode: !/^\d{6}$/.test(form.pincode.trim()) ? 'Enter a valid 6-digit pincode' : '',
+    pincode: !/^[1-9]\d{5}$/.test(form.pincode.trim()) ? 'Enter a valid 6-digit pincode' : '',
   };
   const hasErrors = Object.values(errors).some(Boolean);
 
@@ -57,7 +57,10 @@ export function CartPage() {
       });
       setPlacedRef({ ref: order.order_ref, total: order.total });
       clearCart();
-      show('Order placed, awaiting confirmation', 'success');
+      // The total is always calculated by the server from current product prices.
+      show(order.total !== total
+        ? 'Order placed. Some prices had changed, so your total was updated.'
+        : 'Order placed, awaiting confirmation', 'success');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e: unknown) {
       show(e instanceof Error ? e.message : 'Could not place your order', 'error');
@@ -101,6 +104,7 @@ export function CartPage() {
     return (
       <div className="pt-28 min-h-[75vh] flex items-center">
         <div className="section w-full">
+          <h1 className="sr-only">Your cart</h1>
           <EmptyState
             icon={<ShoppingBag size={34} />}
             title="Your cart is empty"

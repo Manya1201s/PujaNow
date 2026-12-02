@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from '@/lib/router';
 import { useAuth } from '@/lib/auth';
-import { fetchPanditForProfile, fetchNotifications } from '@/lib/data';
+import { fetchPanditForProfile } from '@/lib/data';
+import { useNotifications } from '@/lib/notifications';
 import { fetchPanditServices, fetchWeeklySlots } from '@/lib/panditManagement';
 import type { Pandit } from '@/types';
 import { LoadingState, ErrorState, Badge } from '@/components/ui';
@@ -35,7 +36,8 @@ export function PanditDashboardPage({ initialTab }: { initialTab?: string }) {
   const [pandit, setPandit] = useState<Pandit | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [unread, setUnread] = useState(0);
+  // Shared, live unread count (same list as the navbar bell and the Notifications tab).
+  const { unread } = useNotifications(profile?.id);
   const [pendingRequests, setPendingRequests] = useState(0);
   // Set when opened from a "New booking request" notification (…/bookings?booking=<id>).
   const [initialBookingId] = useState(() => getQueryParam('booking'));
@@ -51,7 +53,6 @@ export function PanditDashboardPage({ initialTab }: { initialTab?: string }) {
       })
       .catch((e: unknown) => setLoadError(e instanceof Error ? e.message : 'Could not load your pandit profile'))
       .finally(() => setLoading(false));
-    fetchNotifications(profile.id).then((n) => setUnread(n.filter((x) => !x.is_read).length)).catch(() => {});
   }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!profile) return null;
@@ -73,7 +74,7 @@ export function PanditDashboardPage({ initialTab }: { initialTab?: string }) {
       {tab === 'account' ? (
         <AccountSettings />
       ) : tab === 'notifications' ? (
-        <NotificationsPanel subtitle="Review decisions and booking updates." onUnreadChange={setUnread} />
+        <NotificationsPanel subtitle="Review decisions and booking updates." />
       ) : loading ? (
         <div className="card"><LoadingState label="Loading your pandit profile…" /></div>
       ) : loadError ? (

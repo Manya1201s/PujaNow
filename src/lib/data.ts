@@ -197,27 +197,8 @@ export async function createBooking(input: {
     .single();
   if (error) throw error;
 
-  // Create notification for the pandit if there is one
-  if (input.pandit_id) {
-    const { data: pandit } = await supabase
-      .from('pandits')
-      .select('profile_id')
-      .eq('id', input.pandit_id)
-      .maybeSingle();
-    if (pandit?.profile_id) {
-      const booking = data as Booking;
-      const when = new Date(`${input.scheduled_date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-      await supabase.from('notifications').insert({
-        user_id: pandit.profile_id,
-        type: 'booking_request',
-        title: 'New booking request',
-        body: `${input.customer_name} requested ${booking.puja_name} on ${when} at ${input.scheduled_time} in ${booking.city}. Tap to accept or decline.`,
-        // Opens the pandit's Bookings tab with this request's details.
-        link: `/pandit-dashboard/bookings?booking=${booking.id}`,
-      });
-    }
-  }
-
+  // The assigned pandit's "New booking request" notification is created by the database in the same
+  // transaction as the booking (trigger pn_bookings_notify_new_request), so it is sent exactly once.
   return data as Booking;
 }
 
@@ -344,6 +325,14 @@ export async function fetchSamagriProducts(opts?: {
   return products;
 }
 
+export const SAMAGRI_PAYMENT_METHODS = ['cod', 'upi_on_delivery'] as const;
+export type SamagriPaymentMethod = (typeof SAMAGRI_PAYMENT_METHODS)[number];
+
+// Orders are created by the database function pujanow_create_samagri_order in one transaction:
+// it checks the signed-in customer, delivery details and payment method, locks the products,
+// takes prices and the total from samagri_products, and reserves the stock. Only product IDs and
+// quantities are sent from here; prices in the cart are never trusted.
+// `customer_id` is kept for compatibility with existing callers; the server uses the signed-in user.
 export async function createSamagriOrder(input: {
   customer_id: string;
   items: { product: SamagriProduct; quantity: number }[];
@@ -352,38 +341,38 @@ export async function createSamagriOrder(input: {
   pincode: string;
   payment_method: string;
 }): Promise<SamagriOrder> {
-  const order_ref = generateRef('SM');
-  const total = input.items.reduce((sum, i) => sum + i.product.price * i.quantity, 0);
-  const { data: order, error: orderError } = await supabase
-    .from('samagri_orders')
-    .insert({
-      customer_id: input.customer_id,
-      order_ref,
-      total,
-      // Keep orders pending until a real payment or fulfillment integration updates them.
-      status: 'pending',
-      payment_method: input.payment_method,
-      address: input.address,
-      city: input.city,
-      pincode: input.pincode,
-    })
-    .select('*')
-    .single();
-  if (orderError) throw orderError;
+  if (input.items.length === 0) throw new Error('Your cart is empty.');
+  for (const i of input.items) {
+    if (!Number.isInteger(i.quantity) || i.quantity < 1) throw new Error(`Please choose a valid quantity for ${i.product.name}.`);
+  }
+  if (!(SAMAGRI_PAYMENT_METHODS as readonly string[]).includes(input.payment_method)) {
+    throw new Error('This payment method is not available. Choose cash or UPI on delivery.');
+  }
 
-  const orderItems = input.items.map((i) => ({
-    order_id: order.id,
-    product_id: i.product.id,
-    product_name: i.product.name,
-    product_image: i.product.image_url,
-    unit_price: i.product.price,
-    quantity: i.quantity,
-    subtotal: i.product.price * i.quantity,
-  }));
-  const { error: itemsError } = await supabase.from('samagri_order_items').insert(orderItems);
-  if (itemsError) throw itemsError;
+  const { data, error } = await supabase.rpc('pujanow_create_samagri_order', {
+    p_items: input.items.map((i) => ({ product_id: i.product.id, quantity: i.quantity })),
+    p_address: input.address,
+    p_city: input.city,
+    p_pincode: input.pincode,
+    p_payment_method: input.payment_method,
+  });
+  if (error) throw new Error(samagriOrderErrorMessage(error));
+  if (!data) throw new Error('Your order could not be placed. Please try again.');
+  return data as SamagriOrder;
+}
 
-  return order as SamagriOrder;
+// The database raises customer-friendly messages for validation problems (stock, quantities,
+// address, payment method). Anything else gets a generic message instead of a technical one.
+function samagriOrderErrorMessage(error: { code?: string; message?: string }): string {
+  const message = error.message || '';
+  if (error.code === 'PGRST202' || /pujanow_create_samagri_order/.test(message)) {
+    return 'Ordering is temporarily unavailable. Please try again later.';
+  }
+  if (error.code === '42501' && !/sign in|profile/i.test(message)) {
+    return 'Please sign in again to place your order.';
+  }
+  if (['P0001', '22023', '22003', '23514', '42501'].includes(error.code || '') && message) return message;
+  return 'Your order could not be placed. Please try again.';
 }
 
 export async function fetchSamagriOrders(customerId: string): Promise<(SamagriOrder & { items?: SamagriOrderItem[] })[]> {

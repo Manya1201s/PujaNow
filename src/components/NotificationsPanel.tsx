@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useRouter } from '@/lib/router';
 import { useAuth } from '@/lib/auth';
 import { useToast } from '@/lib/toast';
-import { fetchNotifications, markAllNotificationsRead, markNotificationRead } from '@/lib/data';
+import { useNotifications } from '@/lib/notifications';
 import type { Notification } from '@/types';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui';
 import { SectionTitle } from '@/components/DashboardShell';
@@ -14,35 +14,20 @@ export function NotificationsPanel({ subtitle, onUnreadChange }: { subtitle: str
   const { profile } = useAuth();
   const { navigate } = useRouter();
   const { show } = useToast();
-  const [items, setItems] = useState<Notification[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (!profile) return;
-    fetchNotifications(profile.id)
-      .then(setItems)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Could not load notifications'))
-      .finally(() => setLoading(false));
-  }, [profile]);
-
-  const unread = items.filter((n) => !n.is_read).length;
+  // Shared, live list: the navbar badge and dashboard tab badges update together.
+  const { items, unread, loading, error, markRead, markAllRead } = useNotifications(profile?.id);
   useEffect(() => { onUnreadChange?.(unread); }, [unread, onUnreadChange]);
 
   if (!profile) return null;
 
   const open = async (n: Notification) => {
-    if (!n.is_read) {
-      await markNotificationRead(n.id).catch(() => {});
-      setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, is_read: true } : x)));
-    }
+    void markRead(n);
     if (n.link) navigate(n.link);
   };
 
   const markAll = async () => {
     try {
-      await markAllNotificationsRead(profile.id);
-      setItems((prev) => prev.map((x) => ({ ...x, is_read: true })));
+      await markAllRead();
     } catch (e: unknown) {
       show(e instanceof Error ? e.message : 'Could not update notifications', 'error');
     }

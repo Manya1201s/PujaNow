@@ -12,7 +12,7 @@ import { PujaCard } from '@/components/cards';
 import { formatINR, formatDuration, formatRating, displayCase } from '@/lib/utils';
 import {
   Clock, Calendar, MapPin, Flame, Check, BadgeCheck, ShieldCheck, MessageCircle,
-  ArrowRight, Languages, CircleDot, X,
+  ArrowRight, Languages, CircleDot, X, Sparkles,
 } from 'lucide-react';
 
 // A general outline most Vedic pujas follow; the pandit adapts it to the specific ceremony.
@@ -96,6 +96,8 @@ export function PujaDetailPage({ slug }: { slug: string }) {
   const largeImage = puja.image_url?.replace('h=650&w=940', 'h=1080&w=1920');
   const steps = puja.ritual_steps || [];
   const flow = steps.length ? steps.map((s) => ({ title: s.title, desc: s.description })) : typicalFlow;
+  // Occasions are stored lower-case for search; shown display-cased, without duplicates.
+  const occasions = [...new Set((puja.occasions || []).map((o) => o.trim().toLowerCase()).filter(Boolean))];
 
   return (
     <div className="pb-24 lg:pb-0">
@@ -139,6 +141,18 @@ export function PujaDetailPage({ slug }: { slug: string }) {
                 {puja.significance}
               </blockquote>
             )}
+            {occasions.length > 0 && (
+              <div className="mt-6">
+                <p className="text-xs font-semibold uppercase tracking-[.14em] text-charcoal-500 flex items-center gap-1.5"><Sparkles size={13} className="text-accent-600" /> Often performed for</p>
+                <ul className="flex flex-wrap gap-2 mt-3" aria-label="Occasions">
+                  {occasions.map((o) => (
+                    <li key={o}>
+                      <Link to={`/explore?q=${encodeURIComponent(o)}`} className="chip" aria-label={`Find pujas for ${displayCase(o)}`}>{displayCase(o)}</Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </Reveal>
 
           {/* Benefits */}
@@ -169,7 +183,7 @@ export function PujaDetailPage({ slug }: { slug: string }) {
             </p>
             <ol className="relative mt-7 ml-4 border-l-2 border-dashed border-accent-300/80 space-y-6">
               {flow.map((s, i) => (
-                <li key={s.title} className="relative pl-8">
+                <li key={`${i}-${s.title}`} className="relative pl-8">
                   <span className="absolute -left-[13px] top-0.5 w-6 h-6 rounded-full bg-cream-50 border-2 border-primary-600 flex items-center justify-center text-[11px] font-semibold text-primary-700">
                     {i === flow.length - 1 ? <Check size={11} className="text-primary-600" /> : steps.length ? i + 1 : <CircleDot size={11} className="text-primary-600" />}
                   </span>

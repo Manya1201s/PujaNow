@@ -4,7 +4,8 @@ import { useAuth, ROLE_HOME } from '@/lib/auth';
 import { useCart } from '@/lib/cart';
 import { cn, timeAgo } from '@/lib/utils';
 import type { Notification, Category, UserRole } from '@/types';
-import { fetchNotifications, markAllNotificationsRead, markNotificationRead, fetchCategories } from '@/lib/data';
+import { fetchCategories } from '@/lib/data';
+import { useNotifications } from '@/lib/notifications';
 import { categoryIcon } from '@/components/categoryIcons';
 import { CityButton } from '@/components/CityPicker';
 import {
@@ -65,7 +66,8 @@ export function Navbar() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [pujasOpen, setPujasOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  // Shared, live list (also used by the dashboards), so the badge updates without a reload.
+  const { items: notifications, unread: unreadCount, markRead, markAllRead } = useNotifications(profile?.id);
   const [categories, setCategories] = useState<Category[]>([]);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
@@ -85,14 +87,6 @@ export function Navbar() {
     fetchCategories().then(setCategories).catch(() => {});
   }, []);
 
-  useEffect(() => {
-    if (profile) {
-      fetchNotifications(profile.id).then(setNotifications).catch(() => {});
-    } else {
-      setNotifications([]);
-    }
-  }, [profile]);
-
   // Close all menus on navigation
   useEffect(() => {
     setMobileOpen(false);
@@ -107,7 +101,6 @@ export function Navbar() {
     return () => { document.body.style.overflow = ''; };
   }, [mobileOpen, searchOpen]);
 
-  const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -129,18 +122,13 @@ export function Navbar() {
   }, []);
 
   const handleNotifClick = async (n: Notification) => {
-    if (!n.is_read) {
-      await markNotificationRead(n.id).catch(() => {});
-      setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, is_read: true } : x)));
-    }
+    void markRead(n);
     if (n.link) navigate(n.link);
     setNotifOpen(false);
   };
 
   const handleMarkAllRead = async () => {
-    if (!profile) return;
-    await markAllNotificationsRead(profile.id).catch(() => {});
-    setNotifications((prev) => prev.map((x) => ({ ...x, is_read: true })));
+    await markAllRead().catch(() => {});
   };
 
   const isActive = (to: string) => cleanPath === to || cleanPath.startsWith(`${to}/`);

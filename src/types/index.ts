@@ -285,7 +285,9 @@ export interface Review {
 export type NotificationType =
   | 'booking_request' | 'booking_accepted' | 'booking_rejected'
   | 'booking_confirmed' | 'booking_cancelled' | 'payment_status'
-  | 'reminder' | 'message' | 'admin_announcement';
+  | 'reminder' | 'message' | 'admin_announcement'
+  /** Samagri order placed / status changed (20261202140000_notifications.sql). */
+  | 'order_update';
 
 export interface Notification {
   id: string;
@@ -341,5 +343,7 @@ export interface SamagriOrder {
   city: string;
   pincode: string | null;
   created_at: string;
+  /** True when the order's stock was reserved by pujanow_create_samagri_order (set by the database). */
+  stock_reserved?: boolean;
   items?: SamagriOrderItem[];
 }

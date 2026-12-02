@@ -4,9 +4,9 @@ import { useAuth } from '@/lib/auth';
 import { useToast } from '@/lib/toast';
 import { useSavedPandits } from '@/lib/hooks';
 import {
-  fetchBookingsForCustomer, fetchSamagriOrders, updateProfile, updateBookingStatus, fetchNotifications,
-  markAllNotificationsRead, markNotificationRead, fetchPandits,
+  fetchBookingsForCustomer, fetchSamagriOrders, updateProfile, updateBookingStatus, fetchPandits,
 } from '@/lib/data';
+import { useNotifications } from '@/lib/notifications';
 import type { Booking, SamagriOrder, Notification, Pandit } from '@/types';
 import { LoadingState, EmptyState, Badge, Modal, Ornament } from '@/components/ui';
 import { PanditCard } from '@/components/cards';
@@ -33,7 +33,8 @@ export function CustomerDashboardPage({ initialTab }: { initialTab?: string }) {
   const [tab, setTab] = useState<Tab>(validTabs.includes(initialTab as Tab) ? (initialTab as Tab) : 'overview');
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [orders, setOrders] = useState<SamagriOrder[]>([]);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  // Shared, live notification list (same one as the navbar bell).
+  const { items: notifications, unread: unreadNotifs, markRead, markAllRead } = useNotifications(profile?.id);
   const [allPandits, setAllPandits] = useState<Pandit[]>([]);
   const [loading, setLoading] = useState(true);
   const [profileForm, setProfileForm] = useState({ full_name: '', phone: '', location: '', bio: '' });
@@ -70,9 +71,8 @@ export function CustomerDashboardPage({ initialTab }: { initialTab?: string }) {
     Promise.all([
       fetchBookingsForCustomer(profile.id),
       fetchSamagriOrders(profile.id),
-      fetchNotifications(profile.id),
     ])
-      .then(([b, o, n]) => { setBookings(b); setOrders(o); setNotifications(n); })
+      .then(([b, o]) => { setBookings(b); setOrders(o); })
       .catch(console.error)
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,15 +88,20 @@ export function CustomerDashboardPage({ initialTab }: { initialTab?: string }) {
     if (!profile) return;
     const refresh = () => {
       fetchBookingsForCustomer(profile.id).then(setBookings).catch(() => {});
-      fetchNotifications(profile.id).then(setNotifications).catch(() => {});
+      fetchSamagriOrders(profile.id).then(setOrders).catch(() => {});
     };
     const unsubscribe = subscribeToBookings({ column: 'customer_id', value: profile.id }, (row) => {
       setBookings((prev) => (prev.some((b) => b.id === row.id) ? prev.map((b) => (b.id === row.id ? row : b)) : [row, ...prev]));
-      fetchNotifications(profile.id).then(setNotifications).catch(() => {});
     });
     const stop = refreshOnFocus(refresh);
     return () => { unsubscribe(); stop(); };
   }, [profile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A new Samagri order notification means an order was placed or its status changed: reload the orders.
+  const latestOrderNote = notifications.find((n) => n.type === 'order_update')?.id;
+  useEffect(() => {
+    if (profile && latestOrderNote) fetchSamagriOrders(profile.id).then(setOrders).catch(() => {});
+  }, [latestOrderNote]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const upcomingBookings = useMemo(
     () => bookings
@@ -106,7 +111,6 @@ export function CustomerDashboardPage({ initialTab }: { initialTab?: string }) {
   );
   const pastBookings = bookings.filter((b) => b.status === 'completed' || b.status === 'cancelled' || b.status === 'rejected');
   const completedCount = bookings.filter((b) => b.status === 'completed').length;
-  const unreadNotifs = notifications.filter((n) => !n.is_read).length;
   const savedPandits = allPandits.filter((p) => savedIds.includes(p.id));
 
   if (!profile) return null;
@@ -139,18 +143,14 @@ export function CustomerDashboardPage({ initialTab }: { initialTab?: string }) {
 
   const handleMarkAllRead = async () => {
     try {
-      await markAllNotificationsRead(profile.id);
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      await markAllRead();
     } catch {
       show('Could not update notifications', 'error');
     }
   };
 
   const handleNotifClick = async (n: Notification) => {
-    if (!n.is_read) {
-      await markNotificationRead(n.id).catch(() => {});
-      setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, is_read: true } : x)));
-    }
+    void markRead(n);
     if (!n.link) return;
     // Links into this dashboard switch tabs in place; anything else navigates.
     const inDashboard = n.link.split('?')[0].match(/^\/dashboard\/(\w+)$/);
