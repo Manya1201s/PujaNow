@@ -1,0 +1,156 @@
+﻿
+  src\lib\data.ts:1:import { supabase } from '@/lib/supabase';
+  src\lib\data.ts:2:import type {
+  src\lib\data.ts:3:  Category, Puja, Pandit, Booking, Review, Notification,
+> src\lib\data.ts:4:  SamagriProduct, SamagriCategory, SamagriOrder, SamagriOrderItem,
+  src\lib\data.ts:5:  Profile, BookingStatus, PaymentStatus, PaymentPlan,
+  src\lib\data.ts:6:} from '@/types';
+  src\lib\data.ts:7:import { generateRef } from '@/lib/utils';
+  src\lib\data.ts:8:import { changeBookingStatus } from '@/lib/bookingRequests';
+  src\lib\data.ts:9:
+  src\lib\data.ts:10:// ---- Categories ----
+  src\lib\data.ts:11:export async function fetchCategories(): Promise<Category[]> {
+  src\lib\data.ts:12:  const { data, error } = await supabase
+  src\lib\data.ts:13:    .from('categories')
+  src\lib\data.ts:14:    .select('*')
+  src\lib\data.ts:15:    .order('sort_order');
+  src\lib\data.ts:16:  if (error) throw error;
+  src\lib\data.ts:17:  // Hidden categories (is_active = false) stay in the database for history but aren't listed,
+  src\lib\data.ts:18:  // and neither are categories with no bookable puja yet (e.g. a new category whose pujas are drafts).
+  src\lib\data.ts:19:  const { data: used } = await supabase.from('pujas').select('category_id').eq('is_active', true);
+  src\lib\data.ts:20:  const withPujas = new Set((used || []).map((r) => r.category_id as string | null));
+  src\lib\data.ts:21:  return (data as Category[]).filter((c) => c.is_active !== false && (!used || withPujas.has(c.id)));
+  src\lib\data.ts:22:}
+  src\lib\data.ts:23:
+  src\lib\data.ts:24:// ---- Pujas ----
+  src\lib\data.ts:25:export async function fetchPujas(opts?: {
+  src\lib\data.ts:26:  categorySlug?: string;
+  src\lib\data.ts:27:  search?: string;
+  src\lib\data.ts:28:  sort?: 'popularity' | 'price_low' | 'price_high';
+  src\lib\data.ts:29:  featuredOnly?: boolean;
+  src\lib\data.ts:342:    products = products.filter((p) => p.category?.slug === opts.categorySlug);
+  src\lib\data.ts:343:  }
+  src\lib\data.ts:344:  return products;
+  src\lib\data.ts:345:}
+  src\lib\data.ts:346:
+> src\lib\data.ts:347:export async function createSamagriOrder(input: {
+  src\lib\data.ts:348:  customer_id: string;
+  src\lib\data.ts:349:  items: { product: SamagriProduct; quantity: number }[];
+  src\lib\data.ts:350:  address: string;
+  src\lib\data.ts:351:  city: string;
+  src\lib\data.ts:352:  pincode: string;
+  src\lib\data.ts:353:  payment_method: string;
+> src\lib\data.ts:354:}): Promise<SamagriOrder> {
+  src\lib\data.ts:355:  const order_ref = generateRef('SM');
+  src\lib\data.ts:356:  const total = input.items.reduce((sum, i) => sum + i.product.price * i.quantity, 0);
+  src\lib\data.ts:357:  const { data: order, error: orderError } = await supabase
+> src\lib\data.ts:358:    .from('samagri_orders')
+  src\lib\data.ts:359:    .insert({
+  src\lib\data.ts:360:      customer_id: input.customer_id,
+  src\lib\data.ts:361:      order_ref,
+  src\lib\data.ts:362:      total,
+  src\lib\data.ts:363:      // Keep orders pending until a real payment or fulfillment integration updates them.
+  src\lib\data.ts:364:      status: 'pending',
+  src\lib\data.ts:365:      payment_method: input.payment_method,
+  src\lib\data.ts:366:      address: input.address,
+  src\lib\data.ts:367:      city: input.city,
+  src\lib\data.ts:368:      pincode: input.pincode,
+  src\lib\data.ts:369:    })
+  src\lib\data.ts:370:    .select('*')
+  src\lib\data.ts:371:    .single();
+  src\lib\data.ts:372:  if (orderError) throw orderError;
+  src\lib\data.ts:373:
+  src\lib\data.ts:374:  const orderItems = input.items.map((i) => ({
+  src\lib\data.ts:375:    order_id: order.id,
+  src\lib\data.ts:376:    product_id: i.product.id,
+  src\lib\data.ts:377:    product_name: i.product.name,
+  src\lib\data.ts:378:    product_image: i.product.image_url,
+  src\lib\data.ts:379:    unit_price: i.product.price,
+  src\lib\data.ts:380:    quantity: i.quantity,
+  src\lib\data.ts:381:    subtotal: i.product.price * i.quantity,
+  src\lib\data.ts:382:  }));
+> src\lib\data.ts:383:  const { error: itemsError } = await supabase.from('samagri_order_items').insert(orderItems);
+  src\lib\data.ts:384:  if (itemsError) throw itemsError;
+  src\lib\data.ts:385:
+> src\lib\data.ts:386:  return order as SamagriOrder;
+  src\lib\data.ts:387:}
+  src\lib\data.ts:388:
+> src\lib\data.ts:389:export async function fetchSamagriOrders(customerId: string): Promise<(SamagriOrder & { items?: SamagriOrderItem[] })[]> {
+  src\lib\data.ts:390:  const { data: orders, error } = await supabase
+> src\lib\data.ts:391:    .from('samagri_orders')
+  src\lib\data.ts:392:    .select('*')
+  src\lib\data.ts:393:    .eq('customer_id', customerId)
+  src\lib\data.ts:394:    .order('created_at', { ascending: false });
+  src\lib\data.ts:395:  if (error) throw error;
+  src\lib\data.ts:396:  if (!orders || orders.length === 0) return [];
+  src\lib\data.ts:397:
+  src\lib\data.ts:398:  const orderIds = orders.map((o) => o.id);
+  src\lib\data.ts:399:  const { data: items } = await supabase
+> src\lib\data.ts:400:    .from('samagri_order_items')
+  src\lib\data.ts:401:    .select('*')
+  src\lib\data.ts:402:    .in('order_id', orderIds);
+  src\lib\data.ts:403:  const itemsByOrder = (items || []).reduce((acc, item) => {
+  src\lib\data.ts:404:    (acc[item.order_id] = acc[item.order_id] || []).push(item);
+  src\lib\data.ts:405:    return acc;
+> src\lib\data.ts:406:  }, {} as Record<string, SamagriOrderItem[]>);
+  src\lib\data.ts:407:
+  src\lib\data.ts:408:  return orders.map((o) => ({
+  src\lib\data.ts:409:    ...o,
+  src\lib\data.ts:410:    items: itemsByOrder[o.id] || [],
+> src\lib\data.ts:411:  })) as (SamagriOrder & { items?: SamagriOrderItem[] })[];
+  src\lib\data.ts:412:}
+  src\lib\data.ts:413:
+  src\lib\data.ts:414:// ---- Profiles ----
+  src\lib\data.ts:415:export async function fetchAllProfiles(): Promise<Profile[]> {
+  src\lib\data.ts:416:  const { data, error } = await supabase
+  src\lib\data.ts:417:    .from('profiles')
+  src\lib\data.ts:418:    .select('*')
+  src\lib\data.ts:419:    .order('created_at', { ascending: false });
+  src\lib\data.ts:420:  if (error) throw error;
+  src\lib\data.ts:421:  return data as Profile[];
+  src\lib\data.ts:422:}
+  src\lib\data.ts:423:
+  src\lib\data.ts:424:export async function updateProfile(
+  src\lib\data.ts:425:  id: string,
+  src\lib\data.ts:426:  updates: Partial<Pick<Profile, 'full_name' | 'phone' | 'location' | 'bio' | 'avatar_url'>>,
+  src\lib\data.ts:427:): Promise<void> {
+  src\lib\data.ts:428:  const { error } = await supabase
+  src\lib\data.ts:429:    .from('profiles')
+  src\lib\data.ts:430:    .update(updates)
+  src\lib\data.ts:431:    .eq('id', id);
+  src\lib\data.ts:432:  if (error) throw error;
+  src\lib\data.ts:433:}
+  src\lib\data.ts:434:
+  src\lib\data.ts:435:export async function fetchPanditForProfile(profileId: string): Promise<Pandit | null> {
+  src\lib\data.ts:436:  const { data, error } = await supabase
+  src\types\index.ts:317:  stock: number;
+  src\types\index.ts:318:  is_active: boolean;
+  src\types\index.ts:319:  category?: SamagriCategory | null;
+  src\types\index.ts:320:}
+  src\types\index.ts:321:
+> src\types\index.ts:322:export interface SamagriOrderItem {
+  src\types\index.ts:323:  id: string;
+  src\types\index.ts:324:  order_id: string;
+  src\types\index.ts:325:  product_id: string | null;
+  src\types\index.ts:326:  product_name: string;
+  src\types\index.ts:327:  product_image: string | null;
+  src\types\index.ts:328:  unit_price: number;
+  src\types\index.ts:329:  quantity: number;
+  src\types\index.ts:330:  subtotal: number;
+  src\types\index.ts:331:}
+  src\types\index.ts:332:
+> src\types\index.ts:333:export interface SamagriOrder {
+  src\types\index.ts:334:  id: string;
+  src\types\index.ts:335:  customer_id: string;
+  src\types\index.ts:336:  order_ref: string;
+  src\types\index.ts:337:  total: number;
+  src\types\index.ts:338:  status: 'pending' | 'paid' | 'shipped' | 'delivered' | 'cancelled';
+  src\types\index.ts:339:  payment_method: string | null;
+  src\types\index.ts:340:  address: string;
+  src\types\index.ts:341:  city: string;
+  src\types\index.ts:342:  pincode: string | null;
+  src\types\index.ts:343:  created_at: string;
+> src\types\index.ts:344:  items?: SamagriOrderItem[];
+  src\types\index.ts:345:}
+
+
